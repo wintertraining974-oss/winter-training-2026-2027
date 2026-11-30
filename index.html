@@ -5089,7 +5089,7 @@ async function fetchAllInscriptions() {
 }
 async function load() {
   const { data: rows, error } = await fetchAllInscriptions();
-  if(error){ console.error('Supabase load error', error); return; }
+  if(error){ console.error('Supabase load error', error); try{ toast('⚠️ Inscriptions non chargées : '+(error.message||error)+' — vérifie que tu es connecté.','error'); }catch(e){} return; }
   S.data = rowsToData(rows||[], 'kayak');
   S.muscuData = rowsToData(rows||[], 'muscu');
 }
@@ -6878,18 +6878,18 @@ function pgCalHtml(isKayak){
       }
       if(blocked) tags.push(`<span class="pc-tag bl">Bloqué</span>`);
       // noms : autant que la hauteur le permet
-      const room = Math.floor((h-36)/11);
+      const room = Math.max(h>=50?1:0, Math.floor((h-(h>=40?40:22))/11));
       let names='';
       if(!blocked && room>0 && aths.length){
         const shown = aths.slice(0, aths.length>room ? Math.max(1,room-1) : room);
         names = `<div class="pc-names">${shown.map(a=>{ const outP=S.isAdmin&&friseOutAdmin(a.name,k); return `<span title="${esc(a.name)}">${outP?'⚠️ ':''}${esc(a.name.split(' ')[0])} ${esc((a.name.split(' ')[1]||'').charAt(0)+'.')}</span>`; }).join('')}${aths.length>shown.length?`<span>+${aths.length-shown.length} ${L('autres','more')}</span>`:''}</div>`;
       }
-      const title = `${sl} · ${aths.length}/${c}${kx?(mixed?' · Mixte':' · Kayak Cross'):''}${S.isAdmin?' — Gérer cette séance':(_pgMulti.on?' — Sélectionner':' — Inscrire ma team')}`;
+      const title = `${sl} · ${aths.length}/${c}${kx?(mixed?' · Mixte':' · Kayak Cross'):''}${aths.length?'\n'+aths.map(a=>a.name).join(', '):''}\n${S.isAdmin?'Gérer cette séance':(_pgMulti.on?'Sélectionner':'Inscrire ma team')}`;
       const geo = `left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;`;
       const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" style="${geo}cursor:grab;touch-action:none` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
       blocks += `<div class="${cls}${drag}" title="${esc(title)}">
         <div style="display:flex;justify-content:space-between;gap:4px;align-items:center"><span class="pc-time">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</span><span class="pg-count ${cntCls}" style="margin:0">${cnt}</span></div>
-        ${h>=40?`<div class="pc-meta">${tags.join('')}</div>`:''}${h>=60?names:''}
+        ${h>=40?`<div class="pc-meta">${tags.join('')}</div>`:''}${h>=50?names:''}
       </div>`;
     });
   });
