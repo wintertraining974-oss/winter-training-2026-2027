@@ -5467,12 +5467,19 @@ async function pgOpenAllDay(dateK, on){
 // Raccourci dans une case du tableau (sans ouvrir la fiche)
 // ── Blocage d'une journée complète depuis le planning (Compétition / Jour férié / Autre) ──
 var _dbm = { k:null, type:'competition' };
+// Infobulle : groupes présents ce jour (frise) avec leur nombre d'inscrits
+function friseGroupsTip(k){
+  const rows=(FQ.rows||[]).filter(p=>k>=p.start_date && k<=p.end_date);
+  if(!rows.length) return '';
+  const g=rows.map(p=>{ const a=fqAths(p); return { name:p.g||'Groupe', n:a.length||fqN(p), out:!fqCounts(p) }; }).sort((x,y)=>y.n-x.n);
+  return g.map(x=>`• ${x.name} : ${x.n}${x.out?' (hors effectif)':''}`).join('\n');
+}
 function pgDayHeadExtra(d,k){
   if(outOfRange(d)) return '';
   let h='';
   if(S.isAdmin && _pgActivity==='kayak'){
     const n=friseHeadcount(k), a=S.autoOpen;
-    if(n) h+=`<br><span style="font-size:.58rem;font-weight:800" title="${esc(L('Effectif présent (frise)','Headcount present (schedule)'))}${a&&a.on&&n>=a.threshold?' — '+esc(L(`ouverture auto : ${a.am} matin + ${a.pm} après-midi`,`auto-open: ${a.am} morning + ${a.pm} afternoon`)):''}">👥 ${n}${a&&a.on&&n>=a.threshold?' ⚡':''}</span>`;
+    if(n) h+=`<br><span style="font-size:.58rem;font-weight:800" title="${esc(L('Groupes présents (frise)','Groups present (schedule)')+' :\n'+friseGroupsTip(k)+'\n'+L('Effectif total','Total headcount')+' : '+n)}${a&&a.on&&n>=a.threshold?' — '+esc(L(`ouverture auto : ${a.am} matin + ${a.pm} après-midi`,`auto-open: ${a.am} morning + ${a.pm} afternoon`)):''}">👥 ${n}${a&&a.on&&n>=a.threshold?' ⚡':''}</span>`;
   }
   const reason = S.customClosed[k]===true ? closedReasonLabel(k) : '';
   if(reason) h += `<br><span style="display:inline-block;margin-top:2px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.92);color:#b91c1c;font-size:.6rem;font-weight:800">${esc(reason)}</span>`;
