@@ -3011,7 +3011,7 @@ async function setPage(page){
   if(page==='print' && !S.isAdmin && !S.isAccueil) page='planning';
   if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
   if(page==='attend' && !S.isAdmin) page='planning'; // fréquentation : admin uniquement
-  if(page==='quickreg' && !S.isAdmin && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
+  if(page==='quickreg' && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
   S.page = page;
   const qr = document.getElementById('quickRegPanel');
   const team = document.getElementById('teamPage');
@@ -5000,10 +5000,10 @@ async function onAuthed(session){
   { const pbAt0=document.getElementById('pbAttend'); if(pbAt0) pbAt0.style.display = S.isAdmin ? '' : 'none'; }
   const pbFq = document.getElementById('pbFreq');
   if(pbFq) pbFq.style.display = '';
-  { const usePlanning = S.isReadonly || (!S.isAdmin && !QUICKREG_FOR_USERS);
+  { const usePlanning = S.isReadonly || !QUICKREG_FOR_USERS;
     const pbQ0 = document.getElementById('pbQuickReg');
-    if(pbQ0) pbQ0.style.display = (!S.isAdmin && !QUICKREG_FOR_USERS) ? 'none' : '';
-    if(usePlanning && !S.isAdmin) S.view = 'planning';
+    if(pbQ0) pbQ0.style.display = !QUICKREG_FOR_USERS ? 'none' : '';
+    if(usePlanning) S.view = 'planning';
     setPage(usePlanning ? 'planning' : 'quickreg'); }
   setTimeout(i18nSync,0);
   if(S.isAdmin) adminPendingStart();
@@ -6566,6 +6566,34 @@ let _pgActivity = 'kayak'; // 'kayak' | 'muscu'
 let _pgView = (()=>{ try{ return localStorage.getItem('pgView')==='table' ? 'table' : 'cal'; }catch(e){ return 'cal'; } })(); // 'cal' = calendrier (heures à gauche) | 'table' = tableau par créneaux
 var PC = { week:null, zoom:(()=>{ try{ return +localStorage.getItem('pcZoom')||96; }catch(e){ return 96; } })() };
 
+// ── Planning en pleine page : uniquement le planning, sans en-tête ni onglets ──
+var PGFULL = { on:false, home:null, next:null };
+function pgFull(on){
+  if(on===undefined) on = !PGFULL.on;
+  const wrap = document.getElementById('planningContainer');
+  if(on){
+    if(!wrap || PGFULL.on) return;
+    PGFULL.home = wrap.parentNode; PGFULL.next = wrap.nextSibling;
+    const ov = document.createElement('div'); ov.id = 'pgFullOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);overflow:auto;padding:0 10px 10px';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:sticky;top:0;z-index:60;display:flex;justify-content:flex-end;padding:6px 0;background:var(--bg)';
+    bar.innerHTML = `<button class="btn btn-sm" onclick="pgFull(false)">✕ Quitter la pleine page (Échap)</button>`;
+    ov.appendChild(bar); ov.appendChild(wrap); document.body.appendChild(ov);
+    PGFULL.on = true;
+    try{ document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){}
+    try{ renderPlanningGrid(); }catch(e){}
+  } else {
+    const ov = document.getElementById('pgFullOv');
+    if(wrap && PGFULL.home && PGFULL.home.isConnected){ PGFULL.home.insertBefore(wrap, (PGFULL.next && PGFULL.next.parentNode===PGFULL.home) ? PGFULL.next : null); }
+    ov?.remove(); PGFULL.on = false;
+    try{ if(document.fullscreenElement) document.exitFullscreen(); }catch(e){}
+    try{ renderPlanningGrid(); }catch(e){}
+  }
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && PGFULL.on && !document.getElementById('pgSheet') && !document.getElementById('agOverlay') && !document.getElementById('pgAddSheet')) pgFull(false); });
+document.addEventListener('fullscreenchange',()=>{ if(!document.fullscreenElement && PGFULL.on) pgFull(false); });
+
 function renderPlanningGrid(){
   // Créer ou recycler le conteneur
   let wrap = document.getElementById('planningContainer');
@@ -6615,6 +6643,7 @@ function renderPlanningGrid(){
 
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
     <button class="btn btn-sm btn-primary" onclick="pgSetView('${_pgView==='cal'?'table':'cal'}')">${_pgView==='cal'?'📋 Vue tableau':'🗓 Vue calendrier'}</button>
     <button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
     <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>
@@ -9181,7 +9210,7 @@ async function submitMultiReg(){
   }
 }
 function openRegister(dateK, slot, act='kayak'){
-  if(!S.isAdmin && !QUICKREG_FOR_USERS){ pgOpenSlot(dateK, slot, act); return; }
+  if(!QUICKREG_FOR_USERS){ pgOpenSlot(dateK, slot, act); return; }
   // La carte d'inscription rapide en haut de page remplace l'inscription simple
   openMultiReg(dateK, slot, act);
   document.getElementById('quickRegPanel').scrollIntoView({behavior:'smooth', block:'start'});
