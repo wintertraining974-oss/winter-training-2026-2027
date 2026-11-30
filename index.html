@@ -557,6 +557,27 @@ header .user-pill { color: #fff; }
 #adminPendingBanner .btn { background:#fff; color:#b91c1c; font-weight:800; }
 @keyframes pgPulse { 0%,100% { background:#dc2626; } 50% { background:#b91c1c; } }
 
+/* ── Planning calendrier (heures à gauche) ── */
+.pc-scroll{ overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
+.pc-blk{ position:absolute; box-sizing:border-box; border-radius:8px; padding:3px 6px 3px 8px; overflow:hidden; cursor:pointer; font-size:.68rem; line-height:1.25; color:var(--text);
+  background:var(--slot-open-bg); border-left:5px solid var(--slot-open); box-shadow:0 1px 2px rgba(0,0,0,.18); transition:filter .12s; user-select:none; }
+.pc-blk:hover{ filter:brightness(.96) saturate(1.1); z-index:3; }
+.pc-blk.pc-mid{ background:var(--slot-mid-bg); border-left-color:var(--slot-mid); }
+.pc-blk.pc-full{ background:var(--slot-full-bg); border-left-color:var(--slot-full); }
+.pc-blk.pc-kx{ background:var(--slot-kx-bg); border-left-color:var(--slot-kx); }
+.pc-blk.pc-mixed{ background:linear-gradient(135deg,var(--slot-open-bg) 0 50%,var(--slot-kx-bg) 50% 100%); border-left-color:var(--slot-kx); }
+.pc-blk.pc-CRRCK{ background:#ede9fe; border-left-color:#7c3aed; }
+.pc-blk.pc-CLUB{ background:#ccfbf1; border-left-color:#0d9488; }
+.pc-blk.pc-excl{ background:#e0e7ff; border-left-color:#4f46e5; }
+.pc-blk.pc-blocked, .pc-blk.pc-locked{ background:var(--slot-blocked-bg); border-left-color:var(--slot-blocked); }
+.pc-blk.pc-sel{ outline:3px solid var(--accent); outline-offset:-3px; }
+.pc-blk .pc-time{ font-weight:800; font-size:.78rem; white-space:nowrap; }
+.pc-blk .pc-meta{ display:flex; flex-wrap:wrap; gap:3px; align-items:center; margin-top:1px; }
+.pc-blk .pc-names{ margin-top:2px; font-size:.64rem; color:var(--text2); }
+.pc-blk .pc-names span{ display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pc-tag{ font-size:.58rem; font-weight:800; padding:1px 5px; border-radius:4px; color:#fff; background:#2563eb; white-space:nowrap; }
+.pc-tag.kx{ background:#f97316; } .pc-tag.mx{ background:#7c3aed; } .pc-tag.lb{ background:#0d9488; } .pc-tag.ex{ background:#4f46e5; } .pc-tag.bl{ background:#dc2626; } .pc-tag.pr{ background:#b45309; } .pc-tag.ok{ background:#15803d; }
+.pc-head-today{ background:var(--accent-light); }
 /* ── Couleurs des créneaux du planning : vert = ouvert · orange = Kayak Cross uniquement ── */
 :root{
   --slot-open:#5f8f23;  --slot-open-bg:#e6f3d2;
@@ -6542,6 +6563,8 @@ function selectDay(k){
 // VUE PLANNING GRILLE
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 let _pgActivity = 'kayak'; // 'kayak' | 'muscu'
+let _pgView = (()=>{ try{ return localStorage.getItem('pgView')==='table' ? 'table' : 'cal'; }catch(e){ return 'cal'; } })(); // 'cal' = calendrier (heures à gauche) | 'table' = tableau par créneaux
+var PC = { week:null };
 
 function renderPlanningGrid(){
   // Créer ou recycler le conteneur
@@ -6584,17 +6607,17 @@ function renderPlanningGrid(){
 
   // Raccourcis par mois
   html += `<div class="pg-months" id="pgMonths">`;
-  html += `<button class="btn btn-sm" onclick="pgGoToday()">📍 Aujourd'hui</button>`;
+  html += `<button class="btn btn-sm" onclick="${_pgView==='cal'?'pcToday()':'pgGoToday()'}">📍 Aujourd'hui</button>`;
   for(let c=new Date(START.getFullYear(),START.getMonth(),1); c<=END; c=new Date(c.getFullYear(),c.getMonth()+1,1)){
-    html += `<button class="btn btn-sm pg-mchip" data-ym="${c.getFullYear()}-${c.getMonth()}" onclick="pgGoMonth(${c.getFullYear()},${c.getMonth()})">${esc(months[c.getMonth()])}</button>`;
+    html += `<button class="btn btn-sm pg-mchip" data-ym="${c.getFullYear()}-${c.getMonth()}" onclick="${_pgView==='cal'?'pcGoMonth':'pgGoMonth'}(${c.getFullYear()},${c.getMonth()})">${esc(months[c.getMonth()])}</button>`;
   }
   html += `</div>`;
 
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-sm btn-primary" onclick="pgSetView('${_pgView==='cal'?'table':'cal'}')">${_pgView==='cal'?'📋 Vue tableau':'🗓 Vue calendrier'}</button>
     <button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
     <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>
-    ${(canPlanSettings()&&isKayak)?`<button class="btn btn-sm btn-primary" onclick="agOpen()">📅 Agenda (glisser-déposer)</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#15803d;color:white" onclick="auditOpen()">🩺 ${L('Audit','Audit')}</button>`:''}
@@ -6622,7 +6645,17 @@ function renderPlanningGrid(){
     <span><span class="pg-sw" style="background:var(--slot-blocked)"></span>${L('Bloqué / pas encore ouvert','Blocked / not open yet')}</span>
     ${isKayak?`<span><span class="pg-sw" style="background:#4f46e5"></span>${L('Exclusif','Exclusive')}</span><span><span class="pg-sw" style="background:var(--slot-kx)"></span>Kayak Cross</span><span><span class="pg-sw" style="background:#7c3aed"></span>CRRCK</span><span><span class="pg-sw" style="background:#0d9488"></span>CLUB</span>`:''}
     ${S.isAdmin?`<span style="color:#b91c1c;font-weight:700">⚠️ ${L('inscrit hors période de la frise','registered outside schedule period')}</span>`:''}</p>
-  <p class="pg-swipe-hint">↔ Glisse pour parcourir toute la saison</p>`;
+  ${_pgView==='table'?'<p class="pg-swipe-hint">↔ Glisse pour parcourir toute la saison</p>':''}`;
+
+  // Vue calendrier : heures à gauche, séances placées à leur horaire réel
+  if(_pgView==='cal'){
+    const _old = wrap.querySelector('.pc-scroll'); const _sl = _old?_old.scrollLeft:0, _st = _old?_old.scrollTop:0;
+    html += pgCalHtml(isKayak);
+    wrap.innerHTML = html;
+    const _nw = wrap.querySelector('.pc-scroll'); if(_nw){ _nw.scrollLeft=_sl; _nw.scrollTop=_st; }
+    pgUpdateMultiBar();
+    return;
+  }
 
   // Tableau
   html += `<div class="planning-wrap${!isKayak?' planning-muscu':''}"><div class="pg-blocks">`;
@@ -6746,6 +6779,145 @@ function renderPlanningGrid(){
       pgOnScroll();
     } }
   pgUpdateMultiBar();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  PLANNING CALENDRIER : heures sur la gauche, chaque séance placée à son horaire réel
+//  (plus de lignes d'horaires différentes) · mêmes options que le tableau :
+//  clic = fiche admin / inscription, sélection multiple, priorité, exclusivité, KX/Mixte, étiquettes…
+//  Admin (kayak) : glisser-déposer pour déplacer, clic dans le vide pour ajouter une séance.
+// ══════════════════════════════════════════════════════════════
+function pgSetView(v){
+  _pgView = v==='table' ? 'table' : 'cal';
+  try{ localStorage.setItem('pgView', _pgView); }catch(e){}
+  renderPlanningGrid();
+}
+function pcClampWeek(d){
+  const lo = weekStart(START), hi = weekStart(END);
+  const w = weekStart(d);
+  return w<lo ? lo : (w>hi ? hi : w);
+}
+function pcShift(n){ PC.week = pcClampWeek(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+7*n)); renderPlanningGrid(); }
+function pcToday(){ PC.week = pcClampWeek(todayClamped()); renderPlanningGrid(); }
+function pcGoMonth(y,m){ const d=new Date(y,m,1); PC.week = pcClampWeek(d<START?START:d); renderPlanningGrid(); }
+
+function pgCalHtml(isKayak){
+  if(!PC.week) PC.week = pcClampWeek(S.currentDate || todayClamped());
+  PC.week = pcClampWeek(PC.week);
+  AG.week = PC.week;                      // le glisser-déposer admin (agDown/agMove) travaille sur la même semaine
+  S.currentDate = PC.week;                // impression « semaine » = semaine affichée
+  const ct = document.getElementById('calTitle'); if(ct) ct.textContent = `${t('months')[PC.week.getMonth()]} ${PC.week.getFullYear()}`;
+  document.querySelectorAll('#pgMonths .pg-mchip').forEach(b=>b.classList.toggle('btn-primary', b.dataset.ym===(PC.week.getFullYear()+'-'+PC.week.getMonth())));
+
+  const LOC = LOCALE(), act = isKayak ? 'kayak' : 'muscu', PH = AG_PH;
+  const today = dk(new Date());
+  const canDrag = isKayak && canPlanSettings();
+  const clickable = S.isAdmin || !S.isReadonly;
+  const days = []; for(let i=0;i<7;i++) days.push(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+i));
+  const slotsOf = k => isKayak ? allSlots(k) : (S.muscuSlots||[]);
+
+  // plage horaire : 7h-18h (règle des séances kayak) ; étendue si une séance (fitness) sort de cette plage
+  let t0 = AG_T0, t1 = AG_T1;
+  if(!isKayak){ days.forEach(d=>slotsOf(dk(d)).forEach(sl=>{ const q=pgParseSlot(sl); if(q){ t0=Math.min(t0,Math.floor(q[0]/60)*60); t1=Math.max(t1,Math.ceil(q[1]/60)*60); } })); }
+  const H = (t1-t0)/60*PH;
+  const line='rgba(128,128,128,.28)', half='rgba(128,128,128,.12)';
+
+  const unparsed = [];
+  const head = days.map(d=>{
+    const k=dk(d), off=isClosed(d)||outOfRange(d);
+    return `<div class="${k===today?'pc-head-today':''}" style="flex:1;min-width:0;text-align:center;padding:5px 2px;font-size:.76rem;font-weight:800;border-left:1px solid ${line};${off?'background:rgba(128,128,128,.12);color:#9ca3af':''}">
+      ${esc(d.toLocaleDateString(LOC,{weekday:'short'}))} <span style="font-weight:600">${d.getDate()} ${esc(t('months')[d.getMonth()].slice(0,4))}</span>
+      ${off?'':pgDayHeadExtra(d,k)}</div>`;
+  }).join('');
+  const hours = []; for(let h=Math.ceil(t0/60); h<t1/60; h++) hours.push(`<div style="position:absolute;top:${(h*60-t0)/60*PH-7}px;right:4px;font-size:.68rem;color:var(--text3)">${h}:00</div>`);
+
+  let blocks = '';
+  days.forEach((d,idx)=>{
+    const k=dk(d), closed=isClosed(d)||outOfRange(d);
+    if(closed){ blocks+=`<div style="position:absolute;left:calc(${idx}*100%/7);width:calc(100%/7);top:0;height:${H}px;background:rgba(128,128,128,.12);pointer-events:none"></div>`; if(outOfRange(d)) return; }
+    if(isClosed(d)) return;
+    const items=[];
+    slotsOf(k).forEach(sl=>{ const q=pgParseSlot(sl); if(!q){ unparsed.push(k+' '+sl); return; } items.push({slot:sl,a:q[0],b:q[1]}); });
+    agLayout(items).forEach(it=>{
+      const sl=it.slot, aths=getSlot(k,sl,act), c=cap(sl,k,act);
+      const cfg = isKayak ? getKayakSlotCfg(k,sl) : getMuscuSlotCfg(k,sl);
+      const blocked=!!cfg.blocked, kx=isKayak&&isKayakCross(k,sl), mixed=isKayak&&isMixedSlot(k,sl);
+      const label = (!kx && cfg.label) ? cfg.label : '';
+      const pri = isKayak ? pgPriInfo(k,sl) : null;
+      const ex = isKayak ? exclusiveInfo(k,sl) : null;
+      const exBlocked = !!(ex && exclusiveBlocksMe(k,sl));
+      const pct = c>0 ? aths.length/c : 0;
+      let cls='pc-blk';
+      if(blocked) cls+=' pc-blocked';
+      else if(exBlocked) cls+=' pc-excl';
+      else if(pri && pri.locked) cls+=' pc-locked';
+      else if(mixed) cls+=' pc-mixed';
+      else if(kx) cls+=' pc-kx';
+      else if(label==='CRRCK'||label==='CLUB') cls+=' pc-'+label;
+      else if(aths.length>=c) cls+=' pc-full';
+      else if(pct>=0.6) cls+=' pc-mid';
+      if(!S.isAdmin && pgIsSel(k,sl)) cls+=' pc-sel';
+      const top=(it.a-t0)/60*PH, h=Math.max(22,(it.b-it.a)/60*PH-2);
+      const cntCls = blocked?'pg-count-block':pct>=1?'pg-count-full':pct>=0.6?'pg-count-mid':'pg-count-open';
+      const cnt = blocked ? '🚫' : `${aths.length}/${c}`;
+      const tags = [];
+      if(isKayak){
+        if(mixed) tags.push(`<span class="pc-tag mx">🔀 MIXTE ${mixCounts(k,sl).sl}·${mixCounts(k,sl).kx}</span>`);
+        else if(kx) tags.push(`<span class="pc-tag kx">🏄 KX</span>`);
+        else tags.push(`<span class="pc-tag">Slalom</span>`);
+      }
+      if(label) tags.push(`<span class="pc-tag ${label==='CLUB'?'lb':'mx'}">${esc(label)}</span>`);
+      if(pri) tags.push(`<span class="pc-tag pr">P${pri.rank}</span>`);
+      if(ex) tags.push(`<span class="pc-tag ex" title="${esc(L('Exclusif : le premier groupe inscrit réserve le créneau','Exclusive: the first group to register books the slot'))}">🔐 ${L('EXCLUSIF','EXCLUSIVE')}${(ex.taken&&ex.owner)?' · '+esc(ex.owner):''}</span>`);
+      if(pri && pri.locked && !blocked) tags.push(`<span class="pc-tag bl">🔒 pas encore ouvert</span>`);
+      if(pri && pri.forced) tags.push(`<span class="pc-tag ok">${pri.auto?'⚡ ouvert':'🔓 ouvert'}</span>`);
+      if(exBlocked) tags.push(`<span class="pc-tag ex">${L('Réservé par un autre groupe','Booked by another group')}</span>`);
+      if(pri && S.isAdmin && !blocked){
+        const q = (lbl,ttl,fn,extra) => `<button type="button" class="pc-q" title="${esc(ttl)}" style="border:1px solid var(--border);background:var(--white);border-radius:4px;font-size:.62rem;line-height:1;padding:2px 4px;cursor:pointer;${extra||''}" onclick="event.stopPropagation();${fn}">${lbl}</button>`;
+        tags.push(`<span style="white-space:nowrap">${q('▲','Monter dans la priorité',`pgQuickMove('${k}','${esc(sl)}',-1)`)}${q('▼','Descendre dans la priorité',`pgQuickMove('${k}','${esc(sl)}',1)`)}${(pri.locked||(pri.forced&&!pri.auto))?q(pri.forced?'🔓':'🔒',pri.forced?'Ouvert malgré la priorité : cliquer pour rétablir':'Verrouillé : cliquer pour ouvrir malgré la priorité',`pgQuickForce('${k}','${esc(sl)}')`,pri.forced?'background:#dcfce7;border-color:#16a34a':'background:#fef3c7;border-color:#d97706'):''}</span>`);
+      }
+      if(blocked) tags.push(`<span class="pc-tag bl">Bloqué</span>`);
+      // noms : autant que la hauteur le permet
+      const room = Math.floor((h-36)/11);
+      let names='';
+      if(!blocked && room>0 && aths.length){
+        const shown = aths.slice(0, aths.length>room ? Math.max(1,room-1) : room);
+        names = `<div class="pc-names">${shown.map(a=>{ const outP=S.isAdmin&&friseOutAdmin(a.name,k); return `<span title="${esc(a.name)}">${outP?'⚠️ ':''}${esc(a.name.split(' ')[0])} ${esc((a.name.split(' ')[1]||'').charAt(0)+'.')}</span>`; }).join('')}${aths.length>shown.length?`<span>+${aths.length-shown.length} ${L('autres','more')}</span>`:''}</div>`;
+      }
+      const title = `${sl} · ${aths.length}/${c}${kx?(mixed?' · Mixte':' · Kayak Cross'):''}${S.isAdmin?' — Gérer cette séance':(_pgMulti.on?' — Sélectionner':' — Inscrire ma team')}`;
+      const geo = `left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;`;
+      const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" style="${geo}cursor:grab;touch-action:none` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
+      blocks += `<div class="${cls}${drag}" title="${esc(title)}">
+        <div style="display:flex;justify-content:space-between;gap:4px;align-items:center"><span class="pc-time">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</span><span class="pg-count ${cntCls}" style="margin:0">${cnt}</span></div>
+        ${h>=40?`<div class="pc-meta">${tags.join('')}</div>`:''}${h>=60?names:''}
+      </div>`;
+    });
+  });
+
+  const wl = `${days[0].getDate()} ${t('months')[days[0].getMonth()]} – ${days[6].getDate()} ${t('months')[days[6].getMonth()]} ${days[6].getFullYear()}`;
+  const hint = canDrag
+    ? 'Clique une séance pour la gérer · glisse-la pour changer son jour ou son horaire (pas de 30 min) · clique dans le vide pour ajouter une séance d\'1 h'
+    : (S.isAdmin ? 'Clique sur une séance pour la gérer' : (_pgMulti.on ? 'Clique toutes les séances voulues puis « Inscrire ma team »' : 'Clique sur une séance pour y inscrire ta team'));
+  return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0">
+      <button class="btn btn-sm" onclick="pcShift(-1)">◀</button>
+      <b style="font-size:.9rem">${esc(wl)}</b>
+      <button class="btn btn-sm" onclick="pcShift(1)">▶</button>
+      <span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)}</span>
+    </div>
+    <div class="pc-scroll">
+      <div style="min-width:720px">
+        <div style="display:flex;position:sticky;top:0;z-index:5;background:var(--white);border-bottom:1px solid ${line}"><div style="width:46px;flex:none"></div>${head}</div>
+        <div style="display:flex">
+          <div style="width:46px;position:relative;height:${H}px;flex:none">${hours.join('')}</div>
+          <div ${canDrag?'id="agBody" onclick="agBodyClick(event)" onpointerdown="agDown(event)"':''} style="flex:1;position:relative;height:${H}px;background-image:repeating-linear-gradient(to bottom,${line} 0 1px,transparent 1px ${PH}px),repeating-linear-gradient(to bottom,transparent 0 ${PH/2-1}px,${half} ${PH/2-1}px ${PH/2}px,transparent ${PH/2}px ${PH}px)">
+            ${(t0<=720 && t1>=780)?`<div style="position:absolute;left:0;right:0;top:${(720-t0)/60*PH}px;height:${PH}px;background:rgba(128,128,128,.10);pointer-events:none"></div>`:''}
+            ${days.map((d,i)=>`<div style="position:absolute;top:0;bottom:0;left:calc(${i}*100%/7);border-left:1px solid ${line};pointer-events:none${dk(d)===today?';background:rgba(95,143,35,.06)':''}"></div>`).join('')}
+            ${blocks}
+          </div>
+        </div>
+      </div>
+    </div>
+    ${unparsed.length?`<p style="font-size:.72rem;color:var(--text3);margin:6px 0">Séances sans horaire exploitable (non affichées dans le calendrier — utilise la vue tableau) : ${esc(unparsed.slice(0,8).join(', '))}</p>`:''}`;
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -6938,6 +7110,7 @@ function agRender(){
     </div>`;
 }
 function agDown(e){
+  if(e.target.closest('.pc-q')) return;
   const blk=e.target.closest('.ag-blk'); if(!blk || e.button>0) return;
   const body=document.getElementById('agBody');
   const D={ blk, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null };
