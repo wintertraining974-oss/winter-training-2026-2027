@@ -3787,6 +3787,44 @@ async function adminSetAthleteRental(athleteId, value){
   renderAdminTeams();
 }
 
+// Renomme un athlète PARTOUT : base athlètes + inscriptions (nom) + périodes de la frise
+// + suivi/facturation (attendance) + demandes de créneau en attente.
+async function adminRenameAthlete(athleteId){
+  if(!S.isAdmin) return;
+  const a=(S.athletes||[]).find(x=>x.id===athleteId); if(!a) return;
+  const old=(a.full_name||'').trim();
+  const nv=(prompt(`Nouveau nom et prénom pour « ${old} » :`, old)||'').trim().replace(/\s+/g,' ');
+  if(!nv || nv===old) return;
+  const clash=(S.athletes||[]).find(x=>x.id!==athleteId && fqNorm(x.full_name)===fqNorm(nv));
+  if(clash && !confirm(`« ${clash.full_name} » existe déjà dans la base. Renommer quand même ?`)) return;
+  if(!confirm(`Renommer « ${old} » en « ${nv} » ?\nLe changement est appliqué partout : inscriptions, frise, suivi, demandes en attente.`)) return;
+  const errs=[]; const rep={ ins:0, att:0, fr:0, rq:0 };
+  const r1=await sb.from('athletes').update({ full_name:nv }).eq('id',athleteId);
+  if(r1.error){ toast(r1.error.message,'error'); return; }
+  try{ const r=await sb.from('inscriptions').update({ nom:nv }).eq('nom',old).select('id'); if(r.error) errs.push('inscriptions : '+r.error.message); else rep.ins=(r.data||[]).length; }catch(e){ errs.push('inscriptions'); }
+  try{ const r=await sb.from('attendance').update({ athlete_name:nv }).eq('athlete_name',old).select('date'); if(r.error) errs.push('suivi : '+r.error.message); else rep.att=(r.data||[]).length; }catch(e){ errs.push('suivi'); }
+  try{
+    for(const p of (FQ.rows||[])){
+      if(!Array.isArray(p.athletes) || !p.athletes.some(x=>x&&x.name===old)) continue;
+      const athletes=p.athletes.map(x=>x&&x.name===old?{...x,name:nv}:x);
+      const r=await sb.from('frise_periods').update({ athletes }).eq('id',p.id);
+      if(r.error) errs.push('frise : '+r.error.message); else rep.fr++;
+    }
+  }catch(e){ errs.push('frise'); }
+  try{
+    const r=await sb.from('slot_requests').select('id,names').eq('status','pending');
+    for(const q of (r.data||[])){
+      if(!Array.isArray(q.names) || !q.names.includes(old)) continue;
+      const u=await sb.from('slot_requests').update({ names:q.names.map(n=>n===old?nv:n) }).eq('id',q.id);
+      if(!u.error) rep.rq++;
+    }
+  }catch(e){}
+  try{ await loadAthletes(); await loadTeamsData(); await fqLoadRows(); await silentReload(); }catch(e){ console.warn(e); }
+  try{ if(typeof SUIVI!=='undefined' && SUIVI.teamId){ await loadSuiviAttendance(); renderSuiviDayGrid(); renderSuiviRecap(); } }catch(e){}
+  try{ renderAdminTeams(); renderTeamPage(); if(S.page==='planning') renderPlanningGrid(); }catch(e){}
+  toast(errs.length ? `⚠️ Renommé, mais : ${errs.join(' · ')}` : `✅ « ${nv} » : ${rep.ins} inscription(s), ${rep.fr} période(s) frise, ${rep.att} ligne(s) de suivi mises à jour`, errs.length?'error':'success');
+}
+
 async function adminDeleteAthlete(athleteId){
   if(!S.isAdmin) return;
   if(!confirm(t('aTeamsConfirmDeleteAthlete'))) return;
@@ -3819,7 +3857,7 @@ function renderAdminAthleteDbList(){
       <select class="field" style="max-width:150px;font-size:.75rem" onchange="adminSetAthleteRental('${a.id}',this.value)">
         ${rentalOpts(a.default_rental)}
       </select>
-      <div class="ath-actions"><button class="ath-btn del" title="${esc(t('teamRemoveBtn'))}" onclick="adminDeleteAthlete('${a.id}')">✕</button></div>
+      <div class="ath-actions"><button class="ath-btn" title="Modifier le nom / prénom" onclick="adminRenameAthlete('${a.id}')">✏️</button><button class="ath-btn del" title="${esc(t('teamRemoveBtn'))}" onclick="adminDeleteAthlete('${a.id}')">✕</button></div>
     </div>`).join('') + `</div>`;
 }
 
@@ -3840,7 +3878,7 @@ function renderAthleteDbList(){
 // pour une team donnée, partagé entre la vue admin et "Mon profil" (côté référent).
 // idPrefix permet d'avoir des IDs uniques selon le contexte (admin vs profil).
 // Modèles de kayak cross proposés pour une team (enregistrés dans contact_info.kx_boats)
-const KX_BOATS = ['Panam S','Panam M','Pyranha RippR'];
+const KX_BOATS = ['Paname S','Paname M','Pyranha RippR'];
 function teamContactFormHtml(tm, idPrefix){
   const c = tm.contact_info || {};
   const kxSel = Array.isArray(c.kx_boats) ? c.kx_boats : [];
