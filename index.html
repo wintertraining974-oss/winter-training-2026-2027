@@ -4088,9 +4088,11 @@ function assignedAthleteIds(){
 
 // Athlètes encore disponibles (non affectés à aucune team) — ce sont les seuls
 // proposés dans le menu déroulant à cocher pour éviter les doublons entre teams.
-function availableAthletesForPicker(){
-  const assigned = assignedAthleteIds();
-  return [...S.athletes].filter(a=>!assigned.has(a.id))
+// Un athlète peut être dans PLUSIEURS teams (stages à des périodes différentes) :
+// on propose tous ceux qui ne sont pas déjà dans CETTE team.
+function availableAthletesForPicker(teamId){
+  const here = new Set(((S.teams||[]).find(tm=>tm.id===teamId)?.members||[]).map(m=>m.athlete_id));
+  return [...S.athletes].filter(a=>!here.has(a.id))
     .sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||''));
 }
 
@@ -4118,7 +4120,11 @@ async function applyTeamAthPicker(teamId){
   if(!ids.length){ toggleTeamAthPicker(teamId); return; }
   const rows = ids.map(athlete_id=>({ team_id: teamId, athlete_id, added_by: S.session.user.id }));
   const { error } = await sb.from('team_members').insert(rows);
-  if(error){ toast(error.message,'error'); return; }
+  if(error){
+    if(/duplicate|unique/i.test(error.message||'')) toast("⚠️ Supabase refuse qu'un athlète soit dans 2 teams (contrainte d'unicité sur team_members). Exécute le fichier team_members_multi_equipes.sql dans Supabase › SQL Editor.",'error');
+    else toast(error.message,'error');
+    return;
+  }
   toast(t('teamAthAddedToTeam'));
   await loadTeamsData();
   renderAdminTeams();
@@ -4143,13 +4149,14 @@ function ownerDisplayName(ownerId){
 // Rendu du menu déroulant à cases à cocher pour ajouter des athlètes à une team.
 // Seuls les athlètes pas encore affectés à AUCUNE team sont proposés (1 athlète = 1 team max).
 function teamAthPickerHtml(team){
-  const available = availableAthletesForPicker();
+  const available = availableAthletesForPicker(team.id);
+  const otherTeams = id => (S.teams||[]).filter(tm=>tm.id!==team.id && (tm.members||[]).some(m=>m.athlete_id===id)).map(tm=>tm.name);
   const rows = available.length
-    ? available.map(a=>`
+    ? available.map(a=>{ const ot=otherTeams(a.id); return `
       <label class="team-ath-picker-row">
         <input type="checkbox" value="${a.id}">
-        <span>${esc(athleteLabel(a))}</span>
-      </label>`).join('')
+        <span>${esc(athleteLabel(a))}${ot.length?` <small style="color:#b45309;font-weight:700">· aussi dans ${esc(ot.join(', '))}</small>`:''}</span>
+      </label>`; }).join('')
     : `<p style="color:var(--text3);font-size:.78rem;padding:4px 2px;margin:0">${esc(t('aTeamsAllAssigned'))}</p>`;
   const actions = available.length ? `
     <div class="team-ath-picker-actions">
