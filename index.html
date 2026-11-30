@@ -9556,6 +9556,74 @@ function printWeekOverview(baseDate){
   </div>`]);
 }
 
+// ── Impression de la semaine au format calendrier : 1 page A4 paysage, heures à gauche ──
+function printWeekCalendar(baseDate, act){
+  act = act || 'kayak';
+  const ws = weekStart(baseDate || S.currentDate);
+  const months = t('months');
+  const days = [], unp = [];
+  let t0=1e9, t1=0, any=false;
+  for(let i=0;i<7;i++){
+    const d = new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+i), k = dk(d);
+    const off = isClosed(d) || outOfRange(d), items = [];
+    if(!off){
+      (act==='muscu' ? (S.muscuSlots||[]) : allSlots(k)).forEach(sl=>{
+        const cfg = act==='muscu' ? getMuscuSlotCfg(k,sl) : getKayakSlotCfg(k,sl);
+        if(cfg.blocked) return;
+        const p = pgParseSlot(sl); if(!p){ unp.push(sl); return; }
+        const kx = act==='kayak' && isKayakCross(k,sl);
+        items.push({ a:p[0], b:p[1], n:getSlot(k,sl,act).length, c:cap(sl,k,act), kx, mixed:kx&&isMixedSlot(k,sl), label:cfg.label||'' });
+        t0=Math.min(t0,p[0]); t1=Math.max(t1,p[1]); any=true;
+      });
+      agLayout(items);
+    }
+    days.push({ d, off, items });
+  }
+  if(!any){ toast('Aucune séance ouverte cette semaine.','error'); return; }
+  const T0 = Math.max(0,Math.floor(Math.min(t0,480)/60)*60), T1 = Math.min(1440,Math.ceil(Math.max(t1,1020)/60)*60), R = T1-T0;
+  const we = new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+6);
+  const label = `${ws.getDate()} ${months[ws.getMonth()]} → ${we.getDate()} ${months[we.getMonth()]} ${we.getFullYear()}`;
+  const dow = t('dowFull');
+  const head = days.map(x=>`<div class="wc-hd">${esc(dow[x.d.getDay()])} ${x.d.getDate()}<br><span class="wc-hs">${esc(months[x.d.getMonth()])}${x.off?' · fermé':''}</span></div>`).join('');
+  let lines='', hours='';
+  for(let m=T0;m<=T1;m+=60){ const top=(m-T0)/R*100;
+    lines+=`<div style="position:absolute;left:0;right:0;top:${top}%;border-top:1px solid #000;opacity:.35"></div>`;
+    if(m<T1) hours+=`<div class="wc-hr" style="position:absolute;right:1mm;top:${top}%;transform:translateY(-50%)">${m/60}h</div>`; }
+  let cols='', blocks='';
+  days.forEach((x,i)=>{
+    cols+=`<div style="position:absolute;top:0;bottom:0;left:${i*100/7}%;border-left:1.5px solid #000;${x.off?'width:'+100/7+'%;background:repeating-linear-gradient(45deg,#ddd 0 2px,#fff 2px 6px)':''}"></div>`;
+    x.items.forEach(it=>{
+      const top=(it.a-T0)/R*100, h=(it.b-it.a)/R*100;
+      blocks+=`<div class="wc-b" style="position:absolute;box-sizing:border-box;overflow:hidden;left:calc(${i*100/7}% + ${it.lane}*${100/7}%/${it.lanes} + .6mm);width:calc(${100/7}%/${it.lanes} - 1.2mm);top:calc(${top}% + .3mm);height:calc(${h}% - .6mm);border:${it.kx?'2.5px double':'1.2px solid'} #000;border-radius:1.2mm;padding:.4mm 1mm;background:#fff">
+        <div class="wc-b1">${pgFmtClock(it.a)}–${pgFmtClock(it.b)}</div>
+        <div class="wc-b2">${it.kx?(it.mixed?'MIXTE':'KX')+' · ':''}${it.n}/${it.c}${it.label?' · '+esc(it.label):''}</div></div>`;
+    });
+  });
+  const page = `<div class="wc-page">
+    <div class="wc-title">Planning de la semaine — ${act==='muscu'?'Fitness':'Kayak'} <span class="wc-sub">${esc(label)} · inscrits / places (KX = kayak cross) · séances bloquées non affichées</span></div>
+    <div style="display:flex"><div style="width:11mm"></div><div style="flex:1;display:grid;grid-template-columns:repeat(7,1fr)">${head}</div></div>
+    <div style="display:flex;height:158mm"><div style="width:11mm;position:relative">${hours}</div>
+      <div style="flex:1;position:relative;border:1.5px solid #000">${lines}${cols}${blocks}</div></div>
+    ${unp.length?`<div class="wc-sub">Horaires non affichables : ${esc([...new Set(unp)].join(', '))}</div>`:''}
+  </div>`;
+  document.getElementById('printArea').innerHTML = page;
+  const st=document.createElement('style'); st.id='wcPrintStyle';
+  st.textContent=`@page{size:A4 landscape;margin:8mm} @media print{
+    #printArea{padding:0 !important}
+    #printArea .wc-page, #printArea .wc-page *{font-family:Arial,Helvetica,sans-serif !important;line-height:1.1 !important}
+    #printArea .wc-title{font-size:15pt !important;font-weight:800 !important;margin-bottom:2mm}
+    #printArea .wc-sub{font-size:8pt !important;font-weight:600 !important}
+    #printArea .wc-hd{font-size:10pt !important;font-weight:800 !important;text-align:center;border-left:1.5px solid #000;padding:1mm 0}
+    #printArea .wc-hs{font-size:8pt !important;font-weight:600 !important}
+    #printArea .wc-hr{font-size:8pt !important;font-weight:700 !important}
+    #printArea .wc-b1{font-size:9pt !important;font-weight:800 !important}
+    #printArea .wc-b2{font-size:8pt !important;font-weight:700 !important}
+  }`;
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
+}
+
 // ── Espace impression (admin, admin 2, accueil) ──
 var PR = { act:'kayak', week:null, day:null };
 function renderPrintPage(){
@@ -9577,7 +9645,8 @@ function renderPrintPage(){
         <button class="btn btn-sm" onclick="prShift(1)">▶</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
+        <button class="btn" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
+        <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Semaine au format calendrier (1 page)</button>
         <button class="btn" onclick="prPrintWeekPlanning()">🖨️ Planning de la semaine</button>
         <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ Feuilles d'émargement (semaine)</button>
       </div>
