@@ -227,22 +227,24 @@ select.field { min-width: 110px; cursor: pointer; }
 /* ── Feuille d'émargement portrait : 1 page par créneau, écriture grande ── */
 .att-page { page-break-after: always; break-after: page; page-break-inside: avoid; break-inside: avoid; }
 .att-table tr { page-break-inside: avoid; break-inside: avoid; }
-.att-table td.att-name { white-space: nowrap; }
+.att-table td, .att-table th { white-space: nowrap; }
+.att-table td.att-name { padding: 0 6px; line-height: 1.1; }
+.att-nm, .att-sub { white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.att-sub { font-weight: 600; color: #333; }
 .att-page:last-child { page-break-after: auto; break-after: auto; }
 .att-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .att-table th, .att-table td { border: 1px solid #222; padding: 0 6px; text-align: left; vertical-align: middle; overflow: hidden; }
 .att-table thead th { background: #eee; text-align: center; height: 9mm; }
 .att-num { width: 11mm; text-align: center !important; font-weight: 700; background: #f5f5f5; }
 .att-extra { width: 26mm; }
-.att-grp { width: 32mm; }
 .att-disc { width: 24mm; white-space: nowrap; text-align: left; }
-.att-mix .att-num { width: 10mm; } .att-mix .att-grp { width: 26mm; } .att-mix .att-extra { width: 20mm; } .att-mix .att-rent { width: 50mm; }
+.att-mix .att-num { width: 10mm; } .att-mix .att-extra { width: 20mm; } .att-mix .att-rent { width: 50mm; }
 .att-rent { width: 62mm; white-space: nowrap; padding: 0 3px !important; }
 .att-count { float: right; }
 @media print {
   #printArea .att-page, #printArea .att-page * { font-family: Arial, Helvetica, sans-serif !important; font-size: 17pt !important; font-weight: 700 !important; line-height: 1.2 !important; }
-  #printArea .att-page .att-name { font-size: 18pt !important; font-weight: 800 !important; }
-  #printArea .att-page .att-grp { font-size: 10pt !important; font-weight: 700 !important; line-height: 1.1 !important; }
+  #printArea .att-page .att-nm { font-weight: 800 !important; line-height: 1.12 !important; }
+  #printArea .att-page .att-sub { font-weight: 600 !important; line-height: 1.1 !important; }
   #printArea .att-page .att-disc { font-size: 9pt !important; font-weight: 700 !important; line-height: 1.15 !important; }
   #printArea .att-page.att-mix th { font-size: 9pt !important; }
   #printArea .att-page.att-mix .att-rent, #printArea .att-page.att-mix .att-rent * { font-size: 8pt !important; }
@@ -7068,6 +7070,7 @@ function pgRenderSheet(){
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
       <div>
         <div style="font-size:.75rem;color:var(--text3)">${isKayak?'🚣 Kayak':'🏋️ Fitness'}</div>
+        ${isKayak?`<div style="display:inline-block;margin:3px 0 2px;padding:2px 9px;border-radius:999px;font-size:.74rem;font-weight:800;color:#fff;background:${isMixedSlot(dateK,slot)?'#7c3aed':(isKayakCross(dateK,slot)?'#f97316':'#2563eb')}">${isMixedSlot(dateK,slot)?'🔀 Mixte KX + Slalom':(isKayakCross(dateK,slot)?'🏄 Kayak Cross':'🚣 Slalom')}</div>`:''}
         <div style="font-size:1.05rem;font-weight:800;text-transform:capitalize">${esc(title)}</div>
         <div style="font-size:.9rem;font-weight:700;color:var(--accent)">${esc(slot)} · ${store.length}/${c}</div>
       </div>
@@ -7111,6 +7114,7 @@ function pgRenderSheet(){
         </div>
         <p style="font-size:.7rem;color:var(--text3);margin:6px 0 0">Les changements ne concernent que ce jour. En tant qu'admin tu peux toujours inscrire, même sur un créneau verrouillé ou complet.</p>
       </div>`; })()}
+    ${isKayak ? pgApplyBlockHtml(dateK, slot) : ''}
     <button class="btn btn-primary" style="margin-top:12px;width:100%" onclick="pgSaveSlot()">💾 Enregistrer la séance</button>
     ${(isKayak && canPlanSettings())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>`:''}`}
 
@@ -7145,9 +7149,42 @@ function pgRenderSheet(){
 }
 
 // ── Enregistrer statut / étiquette / capacité / horaire ──
+// ── Appliquer les modifications de la séance à plusieurs dates d'un coup ──
+function pgApplyBlockHtml(dateK, slot){
+  const dow = parseDate(dateK).getDay();
+  const days = [];
+  attDays().forEach(({d,k})=>{ if(k===dateK) return; try{ if(!isClosed(d) && allSlots(k).includes(slot)) days.push({k,d}); }catch(e){} });
+  if(!days.length) return `<p style="font-size:.74rem;color:var(--text3);margin:12px 0 0">📅 Aucune autre date n'a une séance « ${esc(slot)} » : rien à appliquer en lot.</p>`;
+  const chip = ({k,d}) => `<label style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;cursor:pointer" data-dow="${d.getDay()}"><input type="checkbox" class="pg-ap-chk" value="${k}" onchange="pgApCount()">${esc(d.toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'}))}</label>`;
+  const opt = (id,txt) => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;margin:2px 10px 2px 0"><input type="checkbox" id="${id}">${txt}</label>`;
+  return `<details style="margin-top:14px;border:1.5px solid #bfdbfe;border-radius:8px;padding:8px 10px;background:#eff6ff">
+    <summary style="font-weight:800;font-size:.85rem;cursor:pointer">📅 Appliquer aussi à d'autres dates <span id="pgApCnt" style="font-weight:600;color:var(--text3)"></span></summary>
+    <p style="font-size:.72rem;color:var(--text3);margin:6px 0 4px">Coche ce que tu veux copier sur les autres dates (séance « ${esc(slot)} »), puis choisis les dates et clique sur « Enregistrer la séance ».</p>
+    <div>${opt('pgApTime','🕐 Horaire')}${opt('pgApType','🏄 Type de séance')}${opt('pgApCap','👥 Capacité')}${opt('pgApStatus','🚫 Statut')}${opt('pgApLabel','🏷 Étiquette')}${opt('pgApExcl','🔐 Exclusivité')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
+      <button type="button" class="btn btn-sm" onclick="pgApPick('same',${dow})">Même jour de la semaine</button>
+      <button type="button" class="btn btn-sm" onclick="pgApPick('all')">Toutes les dates</button>
+      <button type="button" class="btn btn-sm" onclick="pgApPick('none')">Aucune</button>
+    </div>
+    <div style="max-height:190px;overflow:auto;display:flex;flex-wrap:wrap;gap:4px">${days.map(chip).join('')}</div>
+  </details>`;
+}
+function pgApPick(mode, dow){
+  document.querySelectorAll('.pg-ap-chk').forEach(c=>{
+    const d = +c.closest('label').dataset.dow;
+    c.checked = mode==='all' ? true : (mode==='same' ? d===dow : false);
+  });
+  pgApCount();
+}
+function pgApCount(){
+  const n = document.querySelectorAll('.pg-ap-chk:checked').length;
+  const el = document.getElementById('pgApCnt'); if(el) el.textContent = n ? `— ${n} date(s) cochée(s)` : '';
+}
+
 async function pgSaveSlot(){
   if(!S.isAdmin || !_pgSheet) return;
   const { dateK, act } = _pgSheet;
+  const origSlot = _pgSheet.slot;
   let slot = _pgSheet.slot;
   const isKayak = act==='kayak';
   const blocked = document.getElementById('pgStatus').value==='blocked';
@@ -7206,9 +7243,45 @@ async function pgSaveSlot(){
     }
   }
 
-  histLog('slot-config',{ date:dateK, slot, activity:act, details:{ bloqué:!!cfg.blocked, étiquette:cfg.label||'—', exclusif:!!cfg.exclusive } });
+  // 6) Application en lot aux autres dates cochées
+  let apDone = 0; const apFail = [];
+  if(isKayak){
+    const ks = [...document.querySelectorAll('.pg-ap-chk:checked')].map(i=>i.value).filter(k=>k!==dateK);
+    const f = id => !!(document.getElementById(id)||{}).checked;
+    const doTime=f('pgApTime'), doType=f('pgApType'), doCap=f('pgApCap'), doStatus=f('pgApStatus'), doLabel=f('pgApLabel'), doExcl=f('pgApExcl');
+    if(ks.length && (doTime||doType||doCap||doStatus||doLabel||doExcl)){
+      const wantMode = document.getElementById('pgType').value;
+      const capV = (document.getElementById('pgCap').value||'').trim();
+      const exV = (document.getElementById('pgExcl')||{}).value==='1';
+      for(const k of ks){
+        try{
+          if(!allSlots(k).includes(origSlot)) throw new Error('séance absente ce jour-là');
+          let sk = origSlot;
+          if(doTime && slot!==origSlot){ await pgRenameKayakSlot(k, origSlot, slot); sk = slot; }
+          const c = getKayakSlotCfg(k, sk);
+          if(doStatus) c.blocked = blocked;
+          if(doLabel) c.label = label;
+          if(doExcl){ if(exV) c.exclusive = true; else delete c.exclusive; }
+          if(doType){
+            if(!S.kayakCross) S.kayakCross = {};
+            if(wantMode!=='slalom'){ if(!S.kayakCross[k]) S.kayakCross[k] = {}; S.kayakCross[k][sk] = (wantMode==='mixed') ? 'mixed' : true; }
+            else if(S.kayakCross[k]){ delete S.kayakCross[k][sk]; if(!Object.keys(S.kayakCross[k]).length) delete S.kayakCross[k]; }
+          }
+          if(doCap){
+            if(!S.dateCapacity) S.dateCapacity = {};
+            if(capV===''){ if(S.dateCapacity[k]){ delete S.dateCapacity[k][sk]; if(!Object.keys(S.dateCapacity[k]).length) delete S.dateCapacity[k]; } }
+            else { const n = parseInt(capV,10); if(!isNaN(n)&&n>=0){ if(!S.dateCapacity[k]) S.dateCapacity[k] = {}; S.dateCapacity[k][sk] = n; } }
+          }
+          apDone++;
+        }catch(e){ apFail.push(`${k} (${e.message||e})`); }
+      }
+    }
+  }
+
+  histLog('slot-config',{ date:dateK, slot, activity:act, details:{ bloqué:!!cfg.blocked, étiquette:cfg.label||'—', exclusif:!!cfg.exclusive, appliqué_à:apDone } });
   await saveConfig();
-  toast('✅ Séance enregistrée','success');
+  toast(apDone ? `✅ Séance enregistrée + appliquée à ${apDone} autre(s) date(s)` : '✅ Séance enregistrée','success');
+  if(apFail.length) setTimeout(()=>toast('⚠️ Non appliqué : '+apFail.slice(0,3).join(' ; ')+(apFail.length>3?` … (+${apFail.length-3})`:''),'error'),1200);
   pgRefresh();
 }
 
@@ -7951,7 +8024,7 @@ function pgRenderUserSheet(){
   <div style="background:var(--white);color:var(--text);border-radius:var(--radius);box-shadow:0 10px 40px rgba(0,0,0,.3);width:100%;max-width:460px;padding:18px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
       <div>
-        <div style="font-size:.75rem;color:var(--text3)">${isKayak?'🚣 Kayak':'🏋️ Fitness'}${kx?(isMixedSlot(dateK,slot)?' · 🔀 Mixte KX + Slalom':' · 🏄 Kayak Cross'):''}${cfg.label?' · '+esc(cfg.label):''}</div>
+        <div style="font-size:.75rem;color:var(--text3)">${isKayak?'🚣 Kayak':'🏋️ Fitness'}${kx?(isMixedSlot(dateK,slot)?' · 🔀 Mixte KX + Slalom':' · 🏄 Kayak Cross'):(isKayak?' · 🚣 Slalom':'')}${cfg.label?' · '+esc(cfg.label):''}</div>
         <div style="font-size:1.05rem;font-weight:800;text-transform:capitalize">${esc(title)}</div>
         <div style="font-size:.9rem;font-weight:700;color:var(--accent)">${esc(slot)} · ${store.length}/${c}${(isKayak&&isMixedSlot(dateK,slot))?mixCountsHtml(dateK,slot):''}</div>
       </div>
@@ -9042,20 +9115,26 @@ function buildAttendancePages(dateK, act, slots, extraLabel, extraKey, ctx){
     const nRows = Math.max(1, cap(s,dateK,act), store.length);
     // Budget de hauteur : ~215 mm pour les lignes (A4 portrait, marges 10 mm, en-têtes déduits) → 20 lignes = 10,7 mm ;
     // au-delà de 20, les lignes se resserrent pour que TOUT reste sur une seule page.
-    const rowH = Math.min(12, 215/nRows).toFixed(2);
-    const baseNamePt = nRows<=20 ? 18 : Math.max(10, 18 - (nRows-20)*0.7);
-    const nameMm = mixed ? 52 : (kx ? 56 : 112); // largeur utile de la colonne Nom (mm)
+    const rowHn = Math.min(12, 225/nRows);
+    const rowH = rowHn.toFixed(2);
+    const availMm = Math.max(4, rowHn - 0.9);                 // hauteur utile d'une ligne (bordures déduites)
+    const nameMm = mixed ? 82 : (kx ? 88 : 150);              // largeur utile de la colonne Nom (mm)
+    const fitName = (txt, withSub) => {
+      const byHeight = availMm*2.835/(withSub?1.85:1.25);     // nom + sous-ligne groupe (≈ 50 % du nom) ou nom seul
+      const byWidth  = nameMm*2.835/(Math.max(8,(txt||'').length)*0.6);
+      return Math.max(7, Math.min(18, byHeight, byWidth));
+    };
     const lbl = getCfg(s).label;
     let rows = '';
     for(let i=0;i<nRows;i++){
       const a = store[i];
       const extraVal = a ? (extraKey==='dossard' ? a.dossard : a.nationality) : '';
-      rows += `<tr style="height:${rowH}mm"><td class="att-num">${i+1}</td><td class="att-name"${a?` style="font-size:${Math.max(8,Math.min(baseNamePt, nameMm*2.835/(((a.name||'').length+(mixed?5:0))*0.6))).toFixed(1)}pt !important"`:''}>${a?esc(a.name):''}</td><td class="att-grp">${a?esc(teamNameOf(a.name)):''}</td>${mixed?`<td class="att-disc">${a&&a.discipline==='slalom'?'☑':'☐'} Slalom<br>${a&&a.discipline==='kx'?'☑':'☐'} KX</td>`:''}<td class="att-extra">${esc(extraVal||'')}</td>${kx?`<td class="att-rent">${models.map(m=>`${a&&a.kayakModel===m?'☑':'☐'} ${m}`).join(' &nbsp;')}</td>`:''}</tr>`;
+      rows += `<tr style="height:${rowH}mm"><td class="att-num">${i+1}</td><td class="att-name">${a?(()=>{ const g=teamNameOf(a.name); const np=fitName(a.name,!!g); return `<div class="att-nm" style="font-size:${np.toFixed(1)}pt !important">${esc(a.name)}</div>${g?`<div class="att-sub" style="font-size:${Math.max(6,Math.min(np*0.52,nameMm*2.835/(Math.max(8,g.length)*0.62))).toFixed(1)}pt !important">${esc(g)}</div>`:''}`; })():''}</td>${mixed?`<td class="att-disc">${a&&a.discipline==='slalom'?'☑':'☐'} Slalom<br>${a&&a.discipline==='kx'?'☑':'☐'} KX</td>`:''}<td class="att-extra">${esc(extraVal||'')}</td>${kx?`<td class="att-rent">${models.map(m=>`${a&&a.kayakModel===m?'☑':'☐'} ${m}`).join(' &nbsp;')}</td>`:''}</tr>`;
     }
     return `<div class="att-page${mixed?' att-mix':''}">
       <div class="att-h1">${ctx.icon} ${esc(ctx.sectionLabel)} — ${esc(ctx.dateStr)}</div>
-      <div class="att-h2">${ctx.halfIcon} ${esc(ctx.half)} · 🕐 ${esc(s)}${kx?(mixed?` · 🔀 Mixte KX + Slalom (🚣 ${mixCounts(dateK,s).sl} · 🏄 ${mixCounts(dateK,s).kx})`:' · 🏄 Kayak Cross'):''}${lbl&&!kx?' · '+esc(lbl):''}${grpNames.length?` · 👥 ${esc(grpNames.join(', '))}`:''}<span class="att-count">${store.length}/${cap(s,dateK,act)}</span></div>
-      <table class="att-table"><thead><tr><th class="att-num">N°</th><th>${t('printColName')}</th><th class="att-grp">Groupe</th>${mixed?'<th class="att-disc">Discipline</th>':''}<th class="att-extra">${extraLabel}</th>${kx?`<th class="att-rent">${t('rentalLbl')}</th>`:''}</tr></thead><tbody>${rows}</tbody></table>
+      <div class="att-h2">${ctx.halfIcon} ${esc(ctx.half)} · 🕐 ${esc(s)}${kx?(mixed?` · 🔀 Mixte KX + Slalom (🚣 ${mixCounts(dateK,s).sl} · 🏄 ${mixCounts(dateK,s).kx})`:' · 🏄 Kayak Cross'):''}${lbl&&!kx?' · '+esc(lbl):''}<span class="att-count">${store.length}/${cap(s,dateK,act)}</span></div>
+      <table class="att-table"><thead><tr><th class="att-num">N°</th><th>${t('printColName')}</th>${mixed?'<th class="att-disc">Discipline</th>':''}<th class="att-extra">${extraLabel}</th>${kx?`<th class="att-rent">${t('rentalLbl')}</th>`:''}</tr></thead><tbody>${rows}</tbody></table>
     </div>`;
   });
 }
@@ -9079,7 +9158,7 @@ function attendancePagesForDay(dateK, act){
 function printAttendancePages(pages){
   if(!pages.length){ toast('Aucune séance ouverte à imprimer (séances bloquées ignorées).','error'); return; }
   document.getElementById('printArea').innerHTML = pages.join('');
-  const st=document.createElement('style'); st.id='attPrintStyle'; st.textContent='@page{size:A4 portrait;margin:10mm}'; document.head.appendChild(st);
+  const st=document.createElement('style'); st.id='attPrintStyle'; st.textContent='@page{size:A4 portrait;margin:8mm} @media print{#printArea{padding:0 !important} #printArea .att-page{height:277mm !important;max-height:277mm !important;overflow:hidden !important;box-sizing:border-box} #printArea .att-page .att-h2{max-height:24mm;overflow:hidden}}'; document.head.appendChild(st);
   window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
   window.print();
 }
