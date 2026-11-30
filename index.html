@@ -558,7 +558,7 @@ header .user-pill { color: #fff; }
 @keyframes pgPulse { 0%,100% { background:#dc2626; } 50% { background:#b91c1c; } }
 
 /* ── Planning calendrier (heures à gauche) ── */
-.pc-scroll{ overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
+.pc-scroll{ cursor:grab; user-select:none; -webkit-user-select:none; overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
 .pc-blk{ position:absolute; box-sizing:border-box; border-radius:8px; padding:3px 6px 3px 8px; overflow:hidden; cursor:pointer; font-size:.68rem; line-height:1.25; color:var(--text);
   background:var(--slot-open-bg); border-left:5px solid var(--slot-open); box-shadow:0 1px 2px rgba(0,0,0,.18); transition:filter .12s; user-select:none; }
 .pc-blk:hover{ filter:brightness(.96) saturate(1.1); z-index:3; }
@@ -6652,7 +6652,7 @@ function renderPlanningGrid(){
     const _old = wrap.querySelector('.pc-scroll'); const _sl = _old?_old.scrollLeft:0, _st = _old?_old.scrollTop:0;
     html += pgCalHtml(isKayak);
     wrap.innerHTML = html;
-    const _nw = wrap.querySelector('.pc-scroll'); if(_nw){ _nw.scrollLeft=_sl; _nw.scrollTop=_st; }
+    const _nw = wrap.querySelector('.pc-scroll'); if(_nw){ _nw.scrollLeft=_sl; _nw.scrollTop=_st; pcBindSwipe(_nw); }
     pgUpdateMultiBar();
     return;
   }
@@ -6799,6 +6799,44 @@ function pcClampWeek(d){
 }
 function pcShift(n){ PC.week = pcClampWeek(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+7*n)); renderPlanningGrid(); }
 function pcSetZoom(v){ PC.zoom=v; try{ localStorage.setItem('pcZoom',String(v)); }catch(e){} renderPlanningGrid(); }
+// Glisser le calendrier pour changer de semaine : doigt (téléphone) ou souris (ordinateur).
+// Si le calendrier déborde (petit écran), le glissement le fait d'abord défiler ; la semaine change quand on pousse au bord.
+var _pcSw = { on:false, mouse:false, x:0, y:0, sl:0, el:null };
+function pcSwipeEnd(x, y){
+  const st=_pcSw; if(!st.on || !st.el) return; st.on=false;
+  const el=st.el; el.style.cursor='';
+  const dx=x-st.x, dy=y-st.y;
+  if(Math.abs(dx)<70 || Math.abs(dx)<1.5*Math.abs(dy)) return;
+  if(Math.abs(el.scrollLeft-st.sl)>2) return;                       // le contenu a défilé : pas un changement de semaine
+  const max=el.scrollWidth-el.clientWidth;
+  if(dx>0 ? el.scrollLeft>1 : el.scrollLeft<max-1) return;         // pas encore au bord
+  PC.justSwiped=true; setTimeout(()=>{ PC.justSwiped=false; },350);
+  pcShift(dx<0?1:-1);
+}
+function pcBindSwipe(el){
+  if(!el) return;
+  el.addEventListener('touchstart',e=>{ if(e.touches.length!==1){ _pcSw.on=false; return; } const t=e.touches[0]; _pcSw={ on:true, mouse:false, x:t.clientX, y:t.clientY, sl:el.scrollLeft, el }; },{passive:true});
+  el.addEventListener('touchend',e=>{ const t=e.changedTouches[0]; if(t && !_pcSw.mouse) pcSwipeEnd(t.clientX,t.clientY); },{passive:true});
+  el.addEventListener('touchcancel',()=>{ _pcSw.on=false; },{passive:true});
+  el.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='mouse' || e.button!==0) return;
+    if(e.target.closest('.ag-blk,.pc-q,button,a,input,select,textarea')) return;   // glisser-déposer admin et boutons : inchangés
+    _pcSw={ on:true, mouse:true, x:e.clientX, y:e.clientY, sl:el.scrollLeft, el };
+    el.style.cursor='grabbing';
+  });
+  // un clic qui termine un glissement ne doit pas ouvrir une séance
+  el.addEventListener('click',e=>{ if(PC.justSwiped){ e.stopPropagation(); e.preventDefault(); } },true);
+}
+if(!window._pcSwipeBound){
+  window._pcSwipeBound = true;
+  window.addEventListener('pointermove',e=>{
+    const st=_pcSw; if(!st.on || !st.mouse || !st.el) return;
+    const max=st.el.scrollWidth-st.el.clientWidth;
+    if(max>2) st.el.scrollLeft = Math.max(0,Math.min(max, st.sl-(e.clientX-st.x)));   // la souris fait aussi défiler si le calendrier déborde
+  });
+  window.addEventListener('pointerup',e=>{ if(_pcSw.on && _pcSw.mouse) pcSwipeEnd(e.clientX,e.clientY); });
+  window.addEventListener('pointercancel',()=>{ _pcSw.on=false; if(_pcSw.el) _pcSw.el.style.cursor=''; });
+}
 function pcToday(){ PC.week = pcClampWeek(todayClamped()); renderPlanningGrid(); }
 function pcGoMonth(y,m){ const d=new Date(y,m,1); PC.week = pcClampWeek(d<START?START:d); renderPlanningGrid(); }
 
@@ -6909,7 +6947,7 @@ function pgCalHtml(isKayak){
       <span style="display:inline-flex;gap:3px;align-items:center;font-size:.72rem;color:var(--text3)">🔍
         ${[[64,'Compact'],[96,'Normal'],[140,'Grand']].map(([v,l])=>`<button class="btn btn-sm${(PC.zoom||96)===v?' btn-primary':''}" onclick="pcSetZoom(${v})">${l}</button>`).join('')}
       </span>
-      <span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)}</span>
+      <span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)} · ↔ ${esc(L('glisse le calendrier pour changer de semaine','drag the calendar to change week'))}</span>
     </div>
     <div class="pc-scroll">
       <div style="min-width:720px">
@@ -7150,6 +7188,7 @@ function agDown(e){
   blk.addEventListener('pointermove',move); blk.addEventListener('pointerup',up); blk.addEventListener('pointercancel',up);
 }
 function agBodyClick(e){
+  if(window.PC && PC.justSwiped) return;
   if(e.target.closest('.ag-blk')) return;
   const body=document.getElementById('agBody'), r=body.getBoundingClientRect();
   const idx=Math.max(0,Math.min(6,Math.floor((e.clientX-r.left)/(r.width/7))));
