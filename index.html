@@ -6564,7 +6564,7 @@ function selectDay(k){
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 let _pgActivity = 'kayak'; // 'kayak' | 'muscu'
 let _pgView = (()=>{ try{ return localStorage.getItem('pgView')==='table' ? 'table' : 'cal'; }catch(e){ return 'cal'; } })(); // 'cal' = calendrier (heures à gauche) | 'table' = tableau par créneaux
-var PC = { week:null };
+var PC = { week:null, zoom:(()=>{ try{ return +localStorage.getItem('pcZoom')||96; }catch(e){ return 96; } })() };
 
 function renderPlanningGrid(){
   // Créer ou recycler le conteneur
@@ -6798,6 +6798,7 @@ function pcClampWeek(d){
   return w<lo ? lo : (w>hi ? hi : w);
 }
 function pcShift(n){ PC.week = pcClampWeek(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+7*n)); renderPlanningGrid(); }
+function pcSetZoom(v){ PC.zoom=v; try{ localStorage.setItem('pcZoom',String(v)); }catch(e){} renderPlanningGrid(); }
 function pcToday(){ PC.week = pcClampWeek(todayClamped()); renderPlanningGrid(); }
 function pcGoMonth(y,m){ const d=new Date(y,m,1); PC.week = pcClampWeek(d<START?START:d); renderPlanningGrid(); }
 
@@ -6809,6 +6810,7 @@ function pgCalHtml(isKayak){
   const ct = document.getElementById('calTitle'); if(ct) ct.textContent = `${t('months')[PC.week.getMonth()]} ${PC.week.getFullYear()}`;
   document.querySelectorAll('#pgMonths .pg-mchip').forEach(b=>b.classList.toggle('btn-primary', b.dataset.ym===(PC.week.getFullYear()+'-'+PC.week.getMonth())));
 
+  AG_PH = PC.zoom || 96;                  // hauteur d'une heure (px) : le glisser-déposer utilise la même valeur
   const LOC = LOCALE(), act = isKayak ? 'kayak' : 'muscu', PH = AG_PH;
   const today = dk(new Date());
   const canDrag = isKayak && canPlanSettings();
@@ -6822,7 +6824,7 @@ function pgCalHtml(isKayak){
   const H = (t1-t0)/60*PH;
   const line='rgba(128,128,128,.28)', half='rgba(128,128,128,.12)';
 
-  const unparsed = [];
+  const unparsed = [], unp = {};
   const head = days.map(d=>{
     const k=dk(d), off=isClosed(d)||outOfRange(d);
     return `<div class="${k===today?'pc-head-today':''}" style="flex:1;min-width:0;text-align:center;padding:5px 2px;font-size:.76rem;font-weight:800;border-left:1px solid ${line};${off?'background:rgba(128,128,128,.12);color:#9ca3af':''}">
@@ -6837,7 +6839,7 @@ function pgCalHtml(isKayak){
     if(closed){ blocks+=`<div style="position:absolute;left:calc(${idx}*100%/7);width:calc(100%/7);top:0;height:${H}px;background:rgba(128,128,128,.12);pointer-events:none"></div>`; if(outOfRange(d)) return; }
     if(isClosed(d)) return;
     const items=[];
-    slotsOf(k).forEach(sl=>{ const q=pgParseSlot(sl); if(!q){ unparsed.push(k+' '+sl); return; } items.push({slot:sl,a:q[0],b:q[1]}); });
+    slotsOf(k).forEach(sl=>{ const q=pgParseSlot(sl); if(!q){ unparsed.push(k+' '+sl); (unp[idx]=unp[idx]||[]).push(sl); return; } items.push({slot:sl,a:q[0],b:q[1]}); });
     agLayout(items).forEach(it=>{
       const sl=it.slot, aths=getSlot(k,sl,act), c=cap(sl,k,act);
       const cfg = isKayak ? getKayakSlotCfg(k,sl) : getMuscuSlotCfg(k,sl);
@@ -6878,8 +6880,9 @@ function pgCalHtml(isKayak){
       }
       if(blocked) tags.push(`<span class="pc-tag bl">Bloqué</span>`);
       // noms : autant que la hauteur le permet
-      const room = Math.max(h>=50?1:0, Math.floor((h-(h>=40?40:22))/11));
+      const room = Math.max(h>=50?1:0, Math.floor((h-(h>=40?44:22))/11));
       let names='';
+      if(!blocked && !aths.length && h>=50) names = `<div class="pc-names"><span style="font-style:italic;color:#6b8a3a">${L('Vide','Empty')}</span></div>`;
       if(!blocked && room>0 && aths.length){
         const shown = aths.slice(0, aths.length>room ? Math.max(1,room-1) : room);
         names = `<div class="pc-names">${shown.map(a=>{ const outP=S.isAdmin&&friseOutAdmin(a.name,k); return `<span title="${esc(a.name)}">${outP?'⚠️ ':''}${esc(a.name.split(' ')[0])} ${esc((a.name.split(' ')[1]||'').charAt(0)+'.')}</span>`; }).join('')}${aths.length>shown.length?`<span>+${aths.length-shown.length} ${L('autres','more')}</span>`:''}</div>`;
@@ -6894,6 +6897,7 @@ function pgCalHtml(isKayak){
     });
   });
 
+  const unpHtml = unparsed.length ? `<div style="display:flex;border-bottom:1px solid ${line};background:rgba(245,158,11,.10)"><div style="width:46px;flex:none;font-size:.58rem;color:var(--text3);padding:3px 2px;text-align:center;line-height:1.1">sans<br>horaire</div><div style="flex:1;display:flex">${days.map((d,idx)=>{ const k=dk(d); return `<div style="flex:1;min-width:0;border-left:1px solid ${line};padding:2px;display:flex;flex-direction:column;gap:2px">${(unp[idx]||[]).map(sl=>{ const n=getSlot(k,sl,act).length, c=cap(sl,k,act); const bl=!!(isKayak?getKayakSlotCfg(k,sl):getMuscuSlotCfg(k,sl)).blocked; return `<div class="pc-blk" style="position:static;height:auto;padding:2px 5px" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} title="${esc(sl)}"><span class="pc-time">${esc(sl)}</span> <span class="pg-count ${bl?'pg-count-block':(n>=c?'pg-count-full':'pg-count-open')}" style="margin:0">${bl?'🚫':n+'/'+c}</span></div>`; }).join('')}</div>`; }).join('')}</div></div>` : '';
   const wl = `${days[0].getDate()} ${t('months')[days[0].getMonth()]} – ${days[6].getDate()} ${t('months')[days[6].getMonth()]} ${days[6].getFullYear()}`;
   const hint = canDrag
     ? 'Clique une séance pour la gérer · glisse-la pour changer son jour ou son horaire (pas de 30 min) · clique dans le vide pour ajouter une séance d\'1 h'
@@ -6902,11 +6906,15 @@ function pgCalHtml(isKayak){
       <button class="btn btn-sm" onclick="pcShift(-1)">◀</button>
       <b style="font-size:.9rem">${esc(wl)}</b>
       <button class="btn btn-sm" onclick="pcShift(1)">▶</button>
+      <span style="display:inline-flex;gap:3px;align-items:center;font-size:.72rem;color:var(--text3)">🔍
+        ${[[64,'Compact'],[96,'Normal'],[140,'Grand']].map(([v,l])=>`<button class="btn btn-sm${(PC.zoom||96)===v?' btn-primary':''}" onclick="pcSetZoom(${v})">${l}</button>`).join('')}
+      </span>
       <span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)}</span>
     </div>
     <div class="pc-scroll">
       <div style="min-width:720px">
         <div style="display:flex;position:sticky;top:0;z-index:5;background:var(--white);border-bottom:1px solid ${line}"><div style="width:46px;flex:none"></div>${head}</div>
+        ${unpHtml}
         <div style="display:flex">
           <div style="width:46px;position:relative;height:${H}px;flex:none">${hours.join('')}</div>
           <div ${canDrag?'id="agBody" onclick="agBodyClick(event)" onpointerdown="agDown(event)"':''} style="flex:1;position:relative;height:${H}px;background-image:repeating-linear-gradient(to bottom,${line} 0 1px,transparent 1px ${PH}px),repeating-linear-gradient(to bottom,transparent 0 ${PH/2-1}px,${half} ${PH/2-1}px ${PH/2}px,transparent ${PH/2}px ${PH}px)">
@@ -6917,7 +6925,7 @@ function pgCalHtml(isKayak){
         </div>
       </div>
     </div>
-    ${unparsed.length?`<p style="font-size:.72rem;color:var(--text3);margin:6px 0">Séances sans horaire exploitable (non affichées dans le calendrier — utilise la vue tableau) : ${esc(unparsed.slice(0,8).join(', '))}</p>`:''}`;
+    ${unparsed.length?`<p style="font-size:.72rem;color:var(--text3);margin:6px 0">Séances dont l'horaire n'est pas au format « 9h-10h30 » (affichées dans le bandeau « sans horaire », non placées sur la grille) : ${esc(unparsed.slice(0,8).join(', '))}</p>`:''}`;
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -6936,7 +6944,7 @@ function pgOpenSlot(dateK, slot, act){
 function pgFmtMin(m){ const h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?String(mm).padStart(2,'0'):''); }
 function pgFmtClock(m){ return Math.floor(m/60)+':'+String(m%60).padStart(2,'0'); }
 function pgParseSlot(sl){
-  const m=/^\s*(\d{1,2})\s*h\s*(\d{2})?\s*-\s*(\d{1,2})\s*h\s*(\d{2})?\s*$/i.exec(sl||'');
+  const m=/^\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\s*(?:-|–|—|−|→|à|to)\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\s*$/i.exec(String(sl||''));
   return m ? [(+m[1])*60+(+(m[2]||0)), (+m[3])*60+(+(m[4]||0))] : null;
 }
 function pgTimeError(label){
@@ -7035,7 +7043,7 @@ async function pgDeleteSlot(){
 //  vers un autre jour et/ou une autre heure (pas de 30'), ses inscrits suivent.
 // ══════════════════════════════════════════════════════════════
 var AG = { week:null };
-const AG_PH = 60, AG_T0 = 420, AG_T1 = 1080;   // 60 px par heure, 7h → 18h
+var AG_PH = 60; const AG_T0 = 420, AG_T1 = 1080;   // 60 px par heure, 7h → 18h
 function agOpen(){
   if(!canPlanSettings()) return;
   if(!AG.week) AG.week = weekStart(todayClamped());
