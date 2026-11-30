@@ -3503,6 +3503,7 @@ function suiviContactBlockHtml(contact){
   if(c.referent) lines.push(`👤 Référent : ${esc(c.referent)}`);
   if(c.club) lines.push(`🏳️ Club : ${esc(c.club)}`);
   if(c.groupe) lines.push(`👥 Groupe : ${esc(c.groupe)}`);
+  if(Array.isArray(c.kx_boats) && c.kx_boats.length) lines.push(`🛶 Kayak cross : ${esc(c.kx_boats.join(', '))}`);
   if(addrParts.length) lines.push(`📍 ${esc(addrParts.join(', '))}`);
   if(c.phone) lines.push(`📞 ${esc(c.phone)}`);
   if(c.email) lines.push(`✉️ ${esc(c.email)}`);
@@ -3838,8 +3839,11 @@ function renderAthleteDbList(){
 // Construit le formulaire de coordonnées (référent, club, groupe, adresse, tel, email)
 // pour une team donnée, partagé entre la vue admin et "Mon profil" (côté référent).
 // idPrefix permet d'avoir des IDs uniques selon le contexte (admin vs profil).
+// Modèles de kayak cross proposés pour une team (enregistrés dans contact_info.kx_boats)
+const KX_BOATS = ['Panam S','Panam M','Pyranha RippR'];
 function teamContactFormHtml(tm, idPrefix){
   const c = tm.contact_info || {};
+  const kxSel = Array.isArray(c.kx_boats) ? c.kx_boats : [];
   const f = (key, ph) => `<input class="field" id="${idPrefix}_${key}_${tm.id}" placeholder="${esc(ph)}" value="${esc(c[key]||'')}" style="flex:1;min-width:150px">`;
   return `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
@@ -3857,6 +3861,10 @@ function teamContactFormHtml(tm, idPrefix){
       ${f('phone','Téléphone')}
       ${f('email','Email')}
     </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:.84rem">
+      <b>🛶 Kayak cross :</b>
+      ${KX_BOATS.map((b,i)=>`<label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" id="${idPrefix}_kx${i}_${tm.id}" ${kxSel.includes(b)?'checked':''}> ${esc(b)}</label>`).join('')}
+    </div>
     <button class="btn btn-sm btn-primary" onclick="saveTeamContactInfo('${tm.id}','${idPrefix}')">💾 Enregistrer les coordonnées</button>
     <span id="${idPrefix}_contactMsg_${tm.id}" style="font-size:.75rem;margin-left:8px"></span>`;
 }
@@ -3871,6 +3879,7 @@ async function saveTeamContactInfo(teamId, idPrefix){
     const el = document.getElementById(`${idPrefix}_${k}_${teamId}`);
     contact[k] = el ? el.value.trim() : '';
   });
+  contact.kx_boats = KX_BOATS.filter((b,i)=>{ const el=document.getElementById(`${idPrefix}_kx${i}_${teamId}`); return !!(el && el.checked); });
   const msgEl = document.getElementById(`${idPrefix}_contactMsg_${teamId}`);
   const { error } = await sb.from('teams').update({ contact_info: contact }).eq('id', teamId);
   if(error){
