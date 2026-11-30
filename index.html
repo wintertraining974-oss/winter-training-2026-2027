@@ -7085,6 +7085,80 @@ async function pgAddSlotConfirm(dateK){
   if(document.getElementById('agOverlay')) agRender();
   toast(`✅ Séance ${v} ajoutée`,'success');
 }
+// Supprime la séance `slot` d'un jour (inscrits retirés puis créneau enlevé) ; sans saveConfig
+async function pgDeleteSlotCore(k, slot){
+  const store=getSlot(k,slot,'kayak');
+  if(store.length){
+    if(!(await pgDeleteRows(store.map(a=>a._id)))) return false;
+    store.length=0;
+  }
+  const cs=ensureKayakCustomSlots(k);
+  ['morning','afternoon'].forEach(per=>{ const i=cs[per].indexOf(slot); if(i>=0) cs[per].splice(i,1); });
+  [S.data,S.kayakSlotConfig,S.dateCapacity,S.kayakCross].forEach(o=>{ if(o && o[k]) delete o[k][slot]; });
+  return true;
+}
+// Suppression sur plusieurs jours : liste des jours où existe la même séance (même horaire)
+function pgDeleteMulti(){
+  if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
+  const { dateK, slot } = _pgSheet;
+  const LOC=LOCALE(), rows=[];
+  for(let d=new Date(START); d<=END; d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)){
+    const k=dk(d);
+    if(outOfRange(d) || !allSlots(k).includes(slot)) continue;
+    rows.push({k,d,n:getSlot(k,slot,'kayak').length});
+  }
+  document.getElementById('pgMultiDel')?.remove();
+  const el=document.createElement('div'); el.id='pgMultiDel';
+  el.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10001;display:flex;align-items:flex-start;justify-content:center;padding:30px 10px;overflow:auto';
+  el.onclick=ev=>{ if(ev.target===el) el.remove(); };
+  el.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:var(--radius);box-shadow:0 10px 40px rgba(0,0,0,.3);width:100%;max-width:420px;padding:16px">
+    <div style="font-weight:800;font-size:1rem">🗑 Supprimer la séance ${esc(slot)} sur plusieurs jours</div>
+    <div style="font-size:.75rem;color:var(--text3);margin:2px 0 8px">Seuls les jours où cette séance existe avec le même horaire sont listés. Les inscrits des jours cochés sont retirés.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <button class="btn btn-sm" onclick="pgMdSel('all')">Tout cocher</button>
+      <button class="btn btn-sm" onclick="pgMdSel('none')">Tout décocher</button>
+      <button class="btn btn-sm" onclick="pgMdSel('dow')">Même jour de la semaine</button>
+      <button class="btn btn-sm" onclick="pgMdSel('week')">Cette semaine</button>
+    </div>
+    <div style="max-height:50vh;overflow:auto;border:1px solid var(--border);border-radius:8px">
+      ${rows.map(r=>`<label style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);font-size:.85rem;cursor:pointer">
+        <input type="checkbox" class="pgMdCk" data-k="${r.k}" data-dow="${r.d.getDay()}" data-wk="${dk(weekStart(r.d))}" ${r.k===dateK?'checked':''} onchange="pgMdCount()">
+        <span style="flex:1;text-transform:capitalize">${esc(r.d.toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'}))}</span>
+        <small style="color:${r.n?'#b91c1c':'var(--text3)'};font-weight:700">${r.n?r.n+' inscrit(s)':'vide'}</small></label>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" style="flex:1" onclick="document.getElementById('pgMultiDel').remove()">Annuler</button>
+      <button class="btn btn-primary" id="pgMdGo" style="flex:2;background:#dc2626" onclick="pgMdConfirm()">🗑 Supprimer</button>
+    </div></div>`;
+  document.body.appendChild(el);
+  pgMdCount();
+}
+function pgMdSel(mode){
+  const cur=_pgSheet&&parseDate(_pgSheet.dateK), wk=cur&&dk(weekStart(cur));
+  document.querySelectorAll('.pgMdCk').forEach(c=>{
+    c.checked = mode==='all' ? true : mode==='none' ? false : mode==='dow' ? (+c.dataset.dow===cur.getDay()) : (c.dataset.wk===wk);
+  });
+  pgMdCount();
+}
+function pgMdCount(){
+  const n=document.querySelectorAll('.pgMdCk:checked').length, b=document.getElementById('pgMdGo');
+  if(b){ b.textContent=`🗑 Supprimer (${n} jour${n>1?'s':''})`; b.disabled=!n; }
+}
+async function pgMdConfirm(){
+  if(!canPlanSettings() || !_pgSheet) return;
+  const slot=_pgSheet.slot, cur=_pgSheet.dateK;
+  const days=[...document.querySelectorAll('.pgMdCk:checked')].map(c=>c.dataset.k);
+  if(!days.length) return;
+  const tot=days.reduce((a,k)=>a+getSlot(k,slot,'kayak').length,0);
+  if(!confirm(`Supprimer la séance ${slot} sur ${days.length} jour(s) ?`+(tot?`
+${tot} inscrit(s) seront retirés.`:''))) return;
+  let done=0;
+  for(const k of days){ if(!(await pgDeleteSlotCore(k,slot))) break; done++; }
+  if(done) await saveConfig();
+  document.getElementById('pgMultiDel')?.remove();
+  toast(done===days.length?`🗑 Séance supprimée sur ${done} jour(s)`:`⚠️ ${done}/${days.length} jour(s) supprimé(s) — arrêt sur erreur`, done===days.length?'success':'error');
+  if(days.includes(cur) && done){ pgCloseSheet(); } else { pgRefresh(); if(document.getElementById('agOverlay')) agRender(); }
+}
 async function pgDeleteSlot(){
   if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
   const { dateK, slot } = _pgSheet;
@@ -7365,7 +7439,8 @@ function pgRenderSheet(){
       </div>`; })()}
     ${isKayak ? pgApplyBlockHtml(dateK, slot) : ''}
     <button class="btn btn-primary" style="margin-top:12px;width:100%" onclick="pgSaveSlot()">💾 Enregistrer la séance</button>
-    ${(isKayak && canPlanSettings())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>`:''}`}
+    ${(isKayak && canPlanSettings())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>
+    <button class="btn btn-sm" style="margin-top:6px;width:100%;color:var(--red)" onclick="pgDeleteMulti()">🗑 Supprimer sur plusieurs jours…</button>`:''}`}
 
     <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:12px">
       <div style="font-weight:800;font-size:.9rem;margin-bottom:4px">Inscrits (${store.length}/${c})</div>
