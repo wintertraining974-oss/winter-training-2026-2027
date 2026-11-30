@@ -5783,7 +5783,7 @@ function renderDayPanel(){
       <div class="dp-actions">
         <button class="btn btn-sm" onclick="copyText()">${t('copyBtn')}</button>
         <button class="btn btn-sm btn-wa" onclick="sendWA()">${t('waBtn')}</button>
-        <button class="btn btn-sm" onclick="printDaySchedule('${k}','kayak')">${t('printDayBtn')}</button>
+        ${S.isAdmin?'':`<button class="btn btn-sm" onclick="printDaySchedule('${k}','kayak')">${t('printDayBtn')}</button>`}
       </div>
     </div>`;
   if(closed){
@@ -5916,7 +5916,7 @@ function renderMuscuDayPanel(){
     <div class="dp-header">
       <div><div class="dp-title" id="muscuMuTitle">${t('muscuTitle')}</div></div>
       <div class="dp-actions">
-        <button class="btn btn-sm" onclick="printDaySchedule('${k}','muscu')">${t('printDayBtn')}</button>
+        ${S.isAdmin?'':`<button class="btn btn-sm" onclick="printDaySchedule('${k}','muscu')">${t('printDayBtn')}</button>`}
       </div>
     </div>`;
   if(closed){
@@ -6645,8 +6645,8 @@ function renderPlanningGrid(){
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
     <button class="btn btn-sm btn-primary" onclick="pgSetView('${_pgView==='cal'?'table':'cal'}')">${_pgView==='cal'?'📋 Vue tableau':'🗓 Vue calendrier'}</button>
-    <button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
-    <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>
+    ${(S.isAdmin||S.isAccueil)?'':`<button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
+    <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>`}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#15803d;color:white" onclick="auditOpen()">🩺 ${L('Audit','Audit')}</button>`:''}
