@@ -3020,7 +3020,14 @@ async function fqPeriodDelete(){
   }catch(e){ toast('Erreur : '+(e?.message||e),'error'); }
 }
 
+// Accueil : 3 onglets seulement, libellés simples
+function accueilLabels(){
+  if(!(S.isAccueil && !S.isAdmin)) return;
+  const set=(id,txt)=>{ const b=document.getElementById(id); if(b) b.textContent=txt; };
+  set('pbPlanning','🗓 Agenda'); set('pbPrint','🖨️ Impression'); set('pbFreq','🧭 Frise');
+}
 async function setPage(page){
+  accueilLabels();
   if(page==='athletes' && !S.isAdmin) page='quickreg'; // onglet réservé à l'admin
   if(page==='print' && !S.isAdmin && !S.isAccueil) page='planning';
   if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
@@ -5081,6 +5088,7 @@ async function onAuthed(session){
     if(usePlanning) S.view = 'planning';
     setPage(usePlanning ? 'planning' : 'quickreg'); }
   setTimeout(i18nSync,0);
+  setTimeout(accueilLabels,150);
   if(S.isAdmin) adminPendingStart();
   document.getElementById('userPill').style.display='inline-flex';
   document.getElementById('userPill').textContent = (profile?.full_name || session.user.email);
@@ -6715,6 +6723,16 @@ function renderPlanningGrid(){
     <button class="pg-act-btn muscu-act${_pgActivity==='muscu'?' active':''}" onclick="pgSetActivity('muscu')">🏋️ Fitness</button>
   </div>`;
 
+  // Accueil : uniquement le visuel de l'agenda (semaine, Compact / Normal / Grand) — rien d'autre
+  if(S.isAccueil && !S.isAdmin){
+    _pgView = 'cal';
+    const _o = wrap.querySelector('.pc-scroll'); const _l = _o?_o.scrollLeft:0, _t = _o?_o.scrollTop:0;
+    html += pgCalHtml(isKayak);
+    wrap.innerHTML = html;
+    const _n = wrap.querySelector('.pc-scroll'); if(_n){ _n.scrollLeft=_l; _n.scrollTop=_t; pcBindSwipe(_n); }
+    return;
+  }
+
   // Raccourcis par mois
   html += `<div class="pg-months" id="pgMonths">`;
   html += `<button class="btn btn-sm" onclick="${_pgView==='cal'?'pcToday()':'pgGoToday()'}">📍 Aujourd'hui</button>`;
@@ -7058,7 +7076,7 @@ function pgCalHtml(isKayak){
       <span style="display:inline-flex;gap:3px;align-items:center;font-size:.72rem;color:var(--text3)">🔍
         ${[[64,'Compact'],[96,'Normal'],[140,'Grand']].map(([v,l])=>`<button class="btn btn-sm${(PC.zoom||96)===v?' btn-primary':''}" onclick="pcSetZoom(${v})">${l}</button>`).join('')}
       </span>
-      <span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)} · ↔ ${esc(L('glisse le calendrier pour changer de semaine','drag the calendar to change week'))}</span>
+      ${(S.isAccueil && !S.isAdmin)?'':`<span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)} · ↔ ${esc(L('glisse le calendrier pour changer de semaine','drag the calendar to change week'))}</span>`}
     </div>
     <div class="pc-scroll">
       <div style="min-width:720px">
@@ -9743,43 +9761,6 @@ function renderPrintPage(){
   if(!PR.day){ PR.day = dk(todayClamped()); }
   const we=new Date(PR.week); we.setDate(we.getDate()+6);
   const f=d=>d.toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
-  if(S.isAccueil && !S.isAdmin){
-    const box='border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px';
-    el.innerHTML=`
-    <div style="${box}">
-      <b>📋 Émargement par jour</b>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
-        <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value">
-        <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
-        <button class="btn${PR.act==='muscu'?' btn-primary':''}" onclick="prSetAct('muscu')">🏋️ Muscu</button>
-        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ Imprimer l'émargement du jour</button>
-      </div>
-    </div>
-    <div style="${box}">
-      <b>🗓️ Impression par semaine</b>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
-        <button class="btn btn-sm" onclick="prShift(-1)">◀</button>
-        <span style="font-weight:700">${f(PR.week)} → ${f(we)}</span>
-        <button class="btn btn-sm" onclick="prShift(1)">▶</button>
-        <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
-        <button class="btn${PR.act==='muscu'?' btn-primary':''}" onclick="prSetAct('muscu')">🏋️ Muscu</button>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Planning de la semaine (calendrier, 1 page)</button>
-        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ Feuilles d'émargement de la semaine</button>
-      </div>
-    </div>
-    <div style="${box}">
-      <b>👀 Aperçu des horaires et effectifs</b>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
-        <button class="btn btn-sm" onclick="prShift(-1)">◀</button>
-        <span style="font-weight:700">${f(PR.week)} → ${f(we)}</span>
-        <button class="btn btn-sm" onclick="prShift(1)">▶</button>
-        <button class="btn btn-primary" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
-      </div>
-    </div>`;
-    return;
-  }
   el.innerHTML=`
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
