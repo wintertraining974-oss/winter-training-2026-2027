@@ -2301,7 +2301,7 @@ let _fqSyncing=false;
 // Une team peut avoir PLUSIEURS périodes (mêmes athlètes, même nom de groupe, dates différentes).
 function fqTeamRows(teamId){ return (FQ.rows||[]).filter(r=>r.team_id===teamId).sort((x,y)=>x.start_date.localeCompare(y.start_date)); }
 function fqTeamSuffix(p){ if(!p||!p.team_id) return ''; const r=fqTeamRows(p.team_id); return r.length>1 ? ` <span style="font-weight:600;opacity:.7">(${r.findIndex(x=>x.id===p.id)+1}/${r.length})</span>` : ''; }
-function fqPeriodShort(p){ const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'}); return `${f(p.start_date)} → ${f(p.end_date)}`; }
+function fqPeriodShort(p){ const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'}); return `${f(p.start_date)} → ${f(p.end_date)}`; }
 async function fqSyncTeams(){
   if(!S.isAdmin||_fqSyncing||!FQ.ok) return;
   _fqSyncing=true;
@@ -2438,7 +2438,7 @@ function friseAllows(name,dateK){
   return friseWindows(name).some(w=>dateK>=w.from&&dateK<=w.to);
 }
 function friseInfo(name){
-  const w=friseWindows(name); const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const w=friseWindows(name); const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   return w.length ? w.map(x=>`${f(x.from)} → ${f(x.to)}`).join(' · ') : '';
 }
 // ── Contrôle admin : inscrit hors de sa période de la frise ──
@@ -2462,11 +2462,11 @@ function friseOutAdmin(name,dateK){
   return !friseWindowsAdmin(name).some(w=>dateK>=w.from&&dateK<=w.to);
 }
 function friseInfoAdmin(name){
-  const w=friseWindowsAdmin(name), f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const w=friseWindowsAdmin(name), f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   return w.length ? w.map(x=>`${f(x.from)} → ${f(x.to)}`).join(' · ') : L('absent de la frise','not in the schedule');
 }
 function friseOutMsg(names,dateK){
-  const day=fqParse(dateK).toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const day=fqParse(dateK).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const lines=names.map(n=>`• ${n} — ${friseInfoAdmin(n)}`).join('\n');
   return L(`⚠️ Hors période de la frise :\n${lines}\n\nInscrire quand même le ${day} ?`,`⚠️ Outside the schedule period:\n${lines}\n\nRegister anyway on ${day}?`);
 }
@@ -2582,7 +2582,7 @@ function fqRenderTimeline(){
     weeks+=`<div title="Semaine du ${wd.toLocaleDateString(LOCALE())} : ${load} athlète(s)" style="position:absolute;left:${w*7*FQ_DAYW}px;width:${7*FQ_DAYW}px;height:100%;box-sizing:border-box;border-left:1px solid #e5e7eb;text-align:center;font-size:.7rem;line-height:26px;background:rgba(37,99,235,${load?0.08+0.45*load/maxLoad:0});font-weight:${load?700:400};color:${load?'#1e3a8a':'#9ca3af'}">${load||''}</div>`;
   });
   const grid=`background-image:linear-gradient(to right,#eef0f3 1px,transparent 1px);background-size:${7*FQ_DAYW}px 100%`;
-  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   let rows='';
   if(!periods.length) rows=`<div style="padding:16px;color:var(--text3);font-size:.85rem">${S.isAdmin?'Aucun groupe déclaré pour le moment.':'Aucun groupe confirmé pour le moment.'}</div>`;
   periods.forEach(p=>{
@@ -2840,7 +2840,7 @@ async function fqSetCount(id,counts){
 function fqDetail(id){
   const p=FQ.rows.find(x=>x.id===id); if(!p) return;
   FQ.cur=p;
-  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'long'});
+  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const sm=p.summary||{}, st=fqStatus(p), aths=fqAths(p);
   const flag=(a)=>[a.am?'🌅':'',a.pm?'🌇':'',a.mu?'💪':''].join(' ').trim();
   document.getElementById('fqDTitle').textContent=`${st.icon} ${p.g||'Groupe'}`;
@@ -2862,7 +2862,7 @@ function fqDetail(id){
     h+=`<ul style="margin:0 0 6px;padding-left:18px">
       <li>✅ ${sm.sessions||0} séance(s) inscrite(s) directement (${sm.seats||0} inscriptions individuelles)</li>
       ${sm.requested?`<li>🕓 ${sm.requested} séance(s) sur créneau suivant : demande envoyée à l'admin, à valider</li>`:''}
-      ${(sm.unplaced||[]).length?`<li>⚠️ ${sm.unplaced.length} séance(s) non placée(s) (créneaux complets ou fermés) : ${esc(sm.unplaced.slice(0,6).map(u=>fqParse(u.date).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'})+(FQ_HALF[u.half]||'')).join(', '))}${sm.unplaced.length>6?'…':''}</li>`:''}
+      ${(sm.unplaced||[]).length?`<li>⚠️ ${sm.unplaced.length} séance(s) non placée(s) (créneaux complets ou fermés) : ${esc(sm.unplaced.slice(0,6).map(u=>fqParse(u.date).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'})+(FQ_HALF[u.half]||'')).join(', '))}${sm.unplaced.length>6?'…':''}</li>`:''}
       ${sm.dups?`<li>ℹ️ ${sm.dups} inscription(s) déjà existante(s) ignorée(s)</li>`:''}
       ${sm.error?`<li style="color:var(--red)">❌ ${esc(sm.error)}</li>`:''}
       ${sm.requestError?`<li style="color:var(--red)">❌ Demandes non enregistrées : ${esc(sm.requestError)}</li>`:''}
@@ -2909,7 +2909,7 @@ function fqFcOpen(id){
   FC.cur=row; FC.names=fqFcNames(row);
   const saved=(FC.rows[row.id]&&FC.rows[row.id].data)||{};
   FC.sel={}; FC.names.forEach(n=>{ FC.sel[n]={...(saved[n]||{})}; });
-  const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   document.getElementById('fqFcTitle').textContent=`📊 Prévisionnel — ${row.g||''} (${f(row.start_date)} → ${f(row.end_date)})`;
   document.getElementById('fqFcErr').textContent=FC.ok?'':'La table « frise_forecast » doit être créée dans Supabase (voir le SQL fourni).';
   closeModal('fqDetailModal');
@@ -2946,7 +2946,7 @@ function fqRenderForecast(){
   if(!FC.monday){ const t=new Date(); FC.monday=fqMondayOf((t<START||t>END)?START:t); }
   const days=[...Array(7)].map((_,i)=>{ const d=new Date(FC.monday); d.setDate(d.getDate()+i); return d; });
   const dn=['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'];
-  const fmt=d=>d.toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const fmt=d=>d.toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   let h=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
     <b>🗓️ Récap de la journée</b>
     <button class="btn btn-sm" onclick="fqFcShift(-1)">◀</button><span style="font-size:.85rem">semaine du ${fmt(days[0])} au ${fmt(days[6])}</span><button class="btn btn-sm" onclick="fqFcShift(1)">▶</button>
@@ -2980,7 +2980,7 @@ function fqRenderForecast(){
 // ── Impression / PDF de la frise (le navigateur propose « Enregistrer au format PDF ») ──
 function fqPrint(){
   const rows=[...FQ.rows].filter(p=>S.isAdmin||fqResaKey(p)==='confirmed').sort((a,b)=>a.start_date.localeCompare(b.start_date)||a.end_date.localeCompare(b.end_date));
-  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short',year:'numeric'});
+  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   const tick=v=>v?'✔':'';
   let h=`<div class="print-title">🧭 Inscription des TEAM saison 2026 - 2027 — Winter Training Réunion</div>
     <div class="print-sub">Édité le ${new Date().toLocaleDateString(LOCALE())}</div>`;
@@ -3144,7 +3144,7 @@ function renderMyResaHistory(){
   try{
     const mine=(FQ.rows||[]).filter(p=>p.user_id===me).sort((a,b)=>b.start_date.localeCompare(a.start_date));
     if(mine.length){
-      const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short',year:'numeric'});
+      const f=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
       h+=`<h5 style="font-size:.8rem;font-weight:700;margin:0 0 8px">🧭 ${esc(L('Mes périodes de stage','My training periods'))}</h5>`;
       mine.forEach(p=>{
         const k=fqResaKey(p), r=FQ_RESA[k];
@@ -3162,7 +3162,7 @@ function renderMyResaHistory(){
   items.forEach(x=>{
     if(x.date!==lastDate){
       lastDate=x.date;
-      const dl=fqParse(x.date).toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+      const dl=fqParse(x.date).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
       const up=x.date>=today;
       h+=`<div class="slot-group-title" style="margin-top:10px;display:flex;justify-content:space-between;gap:8px"><span>${esc(dl)}</span><span style="font-size:.7rem;font-weight:700;color:${up?'var(--green)':'var(--text3)'}">${up?esc(L('À venir','Upcoming')):esc(L('Passée','Past'))}</span></div>`;
     }
@@ -3557,7 +3557,7 @@ function suiviBookingText(withNames){
   let t=`Réservation ${b.team.name}${b.periodLabel?' — '+b.periodLabel:''}\n`;
   if(!b.days.length) return t+'Aucune séance réservée.';
   b.days.forEach(day=>{
-    t+='\n'+fqParse(day.k).toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'})+'\n';
+    t+='\n'+fqParse(day.k).toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})+'\n';
     day.items.forEach(it=>{ t+=`  • ${it.slot} — ${it.type} (${it.names.length} pers.)${withNames?' : '+it.names.join(', '):''}\n`; });
   });
   return t.trim();
@@ -3570,7 +3570,7 @@ function renderSuiviBooking(){
   const withNames=!!document.getElementById('suiviBkNames')?.checked;
   const LOC=LOCALE();
   el.innerHTML=b.days.map(day=>`<div style="margin-bottom:10px">
-    <div style="font-weight:800;font-size:.85rem;text-transform:capitalize;border-bottom:1px solid var(--border);padding-bottom:2px">${esc(fqParse(day.k).toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'}))}</div>
+    <div style="font-weight:800;font-size:.85rem;text-transform:capitalize;border-bottom:1px solid var(--border);padding-bottom:2px">${esc(fqParse(day.k).toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}))}</div>
     ${day.items.map(it=>`<div style="font-size:.84rem;padding:3px 0"><b>${esc(it.slot)}</b> · ${esc(it.type)} · ${it.names.length} pers.${withNames?`<div style="font-size:.74rem;color:var(--text3)">${esc(it.names.join(', '))}</div>`:''}</div>`).join('')}
   </div>`).join('');
 }
@@ -3585,7 +3585,7 @@ function suiviBookingPrint(){
   const LOC=LOCALE();
   let h=`<div style="font-size:18pt !important;font-weight:900;border-bottom:3px solid #111;padding-bottom:6px;margin-bottom:12px">Réservation — ${esc(b.team.name)}${b.periodLabel?`<div style="font-size:11pt !important;font-weight:600">${esc(b.periodLabel)}</div>`:''}</div>`;
   b.days.forEach(day=>{
-    h+=`<div style="page-break-inside:avoid;margin-bottom:12px"><div style="font-weight:800;text-transform:capitalize;border-bottom:1px solid #111;margin-bottom:3px">${esc(fqParse(day.k).toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</div>`;
+    h+=`<div style="page-break-inside:avoid;margin-bottom:12px"><div style="font-weight:800;text-transform:capitalize;border-bottom:1px solid #111;margin-bottom:3px">${esc(fqParse(day.k).toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}))}</div>`;
     day.items.forEach(it=>{ h+=`<div style="padding:2px 0"><b>${esc(it.slot)}</b> — ${esc(it.type)} — ${it.names.length} pers.${withNames?` <span style="font-size:.85em">(${esc(it.names.join(', '))})</span>`:''}</div>`; });
     h+='</div>';
   });
@@ -3645,7 +3645,7 @@ function printSuiviInvoice(){
   const LOC = LOCALE();
   const eur = n => `${n.toLocaleString(LOC)} €`;
   const fmtDay = k => fqParse(k).toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
-  const today = new Date().toLocaleDateString(LOC,{day:'2-digit',month:'long',year:'numeric'});
+  const today = new Date().toLocaleDateString(LOC,{day:'2-digit',month:'2-digit',year:'numeric'});
   const th = 'border:1px solid #444;padding:4px 6px;background:#eee;font-weight:700;text-align:center';
   const td = 'border:1px solid #444;padding:4px 6px';
   const cell = (label,val)=> val ? `<tr><td style="padding:1px 10px 1px 0;color:#555;white-space:nowrap">${label}</td><td style="padding:1px 0;font-weight:600">${esc(val)}</td></tr>` : '';
@@ -4350,6 +4350,8 @@ function renderAdminTeams(){
 // ══════════════════════════════════════════════════════════════
 function L(fr, en){ return LANG==='en' ? en : fr; }
 // Date lisible JJ/MM/AAAA à partir d'une clé AAAA-MM-JJ
+function fmtDt(d){ return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear(); }
+function fmtDm(d){ return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); }
 function fmtDMY(k){ return (typeof k==='string' && /^\d{4}-\d{2}-\d{2}/.test(k)) ? k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4) : k; }
 function LOCALE(){ return LANG==='en' ? 'en-GB' : 'fr-FR'; }
 
@@ -5583,7 +5585,7 @@ function pgDayMenu(k){
   const weekClosed  = !adminClosed && isClosed(d);      // fermé par le réglage « jours de la semaine »
   const cur = (S.closedReason||{})[k]||{};
   _dbm = { k, type: cur.type||'competition' };
-  const dateTxt = d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const dateTxt = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const box = document.getElementById('dayBlockBody');
   if(!box) return;
   const n = pgDayRegCount(k);
@@ -5827,7 +5829,7 @@ function pgInitMonthStrip(){
 function renderWeek(){
   const ws=weekStart(S.currentDate), we=new Date(ws); we.setDate(ws.getDate()+6);
   document.getElementById('calTitle').textContent=
-    `${ws.getDate()} ${t('months')[ws.getMonth()]} — ${we.getDate()} ${t('months')[we.getMonth()]} ${we.getFullYear()}`;
+    `${fmtDt(ws)} — ${fmtDt(we)}`;
   let h='<div class="week-grid">';
   for(let i=0;i<7;i++){
     const dt=new Date(ws); dt.setDate(ws.getDate()+i);
@@ -5864,7 +5866,7 @@ function renderDayPanel(){
   el.style.display='block';
   const d=S.selectedDate, k=dk(d), closed=isClosed(d);
   const dayName=t('dowFull')[d.getDay()];
-  const dateStr=`${dayName} ${d.getDate()} ${t('months')[d.getMonth()]} ${d.getFullYear()}`;
+  const dateStr=`${dayName} ${fmtDt(d)}`;
   const lbl=closed?closedLabel(d):'';
   let h=`<div class="day-panel">
     <div class="dp-header">
@@ -6205,7 +6207,7 @@ function renderKayakSlotParams(){
   const multi = days.length > 1;
   const headerLabel = multi
     ? `${days.length} jours sélectionnés : ${days.join(', ')}`
-    : (()=>{ const dd=parseDate(days[0]); return dd.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'}); })();
+    : (()=>{ const dd=parseDate(days[0]); return dd.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}); })();
   let h = `<div style="font-size:.78rem;font-weight:600;color:var(--text2);margin-bottom:8px">📅 ${esc(headerLabel)}</div>`;
 
   // Union des créneaux (triée chronologiquement) sur tous les jours sélectionnés
@@ -6536,7 +6538,7 @@ function renderMuscuSlotParams(){
   if(!S.selectedDate){ el.innerHTML='<p style="font-size:.78rem;color:var(--text3)">Select a day on the calendar first.</p>'; return; }
   const k = dk(S.selectedDate);
   const d = S.selectedDate;
-  const dateLabel = d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+  const dateLabel = d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   let h = `<div style="font-size:.78rem;font-weight:600;color:var(--text2);margin-bottom:8px">📅 ${dateLabel}</div>`;
   S.muscuSlots.forEach(slot=>{
     const cfg = getMuscuSlotCfg(k, slot);
@@ -6805,7 +6807,7 @@ function renderPlanningGrid(){
     const closed=isClosed(d)||outOfRange(d);
     html+=`<th data-date="${k}" class="${isToday?'pg-today-head':''}${closed?' pg-day-closed':''}" style="min-width:120px${d.getDate()===1?';border-left:3px solid #fff':''}">
       ${t('dowNames')[d.getDay()]}<br>
-      <span style="font-size:.65rem;font-weight:400;opacity:.9">${d.getDate()} ${months[d.getMonth()]}</span>
+      <span style="font-size:.65rem;font-weight:400;opacity:.9">${fmtDm(d)}</span>
       ${pgDayHeadExtra(d,k)}
     </th>`;
   });
@@ -6997,7 +6999,7 @@ function pgCalHtml(isKayak){
   const head = days.map(d=>{
     const k=dk(d), off=isClosed(d)||outOfRange(d);
     return `<div class="${k===today?'pc-head-today':''}" style="flex:1;min-width:0;text-align:center;padding:5px 2px;font-size:.76rem;font-weight:800;border-left:1px solid ${line};${off?'background:rgba(128,128,128,.12);color:#9ca3af':''}">
-      ${esc(d.toLocaleDateString(LOC,{weekday:'short'}))} <span style="font-weight:600">${d.getDate()} ${esc(t('months')[d.getMonth()].slice(0,4))}</span>
+      ${esc(d.toLocaleDateString(LOC,{weekday:'short'}))} <span style="font-weight:600">${fmtDm(d)}</span>
       ${off?'':pgDayHeadExtra(d,k)}</div>`;
   }).join('');
   const hours = []; for(let h=Math.ceil(t0/60); h<t1/60; h++) hours.push(`<div style="position:absolute;top:${(h*60-t0)/60*PH-7}px;right:4px;font-size:.68rem;color:var(--text3)">${h}:00</div>`);
@@ -7067,7 +7069,7 @@ function pgCalHtml(isKayak){
   });
 
   const unpHtml = unparsed.length ? `<div style="display:flex;border-bottom:1px solid ${line};background:rgba(245,158,11,.10)"><div style="width:46px;flex:none;font-size:.58rem;color:var(--text3);padding:3px 2px;text-align:center;line-height:1.1">sans<br>horaire</div><div style="flex:1;display:flex">${days.map((d,idx)=>{ const k=dk(d); return `<div style="flex:1;min-width:0;border-left:1px solid ${line};padding:2px;display:flex;flex-direction:column;gap:2px">${(unp[idx]||[]).map(sl=>{ const n=getSlot(k,sl,act).length, c=cap(sl,k,act); const bl=!!(isKayak?getKayakSlotCfg(k,sl):getMuscuSlotCfg(k,sl)).blocked; return `<div class="pc-blk" style="position:static;height:auto;padding:2px 5px" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} title="${esc(sl)}"><span class="pc-time">${esc(sl)}</span> <span class="pg-count ${bl?'pg-count-block':(n>=c?'pg-count-full':'pg-count-open')}" style="margin:0">${bl?'🚫':n+'/'+c}</span></div>`; }).join('')}</div>`; }).join('')}</div></div>` : '';
-  const wl = `${days[0].getDate()} ${t('months')[days[0].getMonth()]} – ${days[6].getDate()} ${t('months')[days[6].getMonth()]} ${days[6].getFullYear()}`;
+  const wl = `${fmtDt(days[0])} – ${fmtDt(days[6])}`;
   const hint = canDrag
     ? 'Clique une séance pour la gérer · glisse-la pour changer son jour ou son horaire (pas de 15 min) · clique dans le vide pour ajouter une séance d\'1 h'
     : (S.isAdmin ? 'Clique sur une séance pour la gérer' : (_pgMulti.on ? 'Clique toutes les séances voulues puis « Inscrire ma team »' : 'Clique sur une séance pour y inscrire ta team'));
@@ -7156,7 +7158,7 @@ function pgAddSlotSheet(dateK, preset){
   if(!canPlanSettings()) return;
   document.getElementById('pgAddSheet')?.remove();
   const d=parseDate(dateK);
-  const title=d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const title=d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const pre=pgParseSlot(preset);
   const el=document.createElement('div');
   el.id='pgAddSheet';
@@ -7225,7 +7227,7 @@ function pgDeleteMulti(){
     <div style="max-height:50vh;overflow:auto;border:1px solid var(--border);border-radius:8px">
       ${rows.map(r=>`<label style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);font-size:.85rem;cursor:pointer">
         <input type="checkbox" class="pgMdCk" data-k="${r.k}" data-dow="${r.d.getDay()}" data-wk="${dk(weekStart(r.d))}" ${r.k===dateK?'checked':''} onchange="pgMdCount()">
-        <span style="flex:1;text-transform:capitalize">${esc(r.d.toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'}))}</span>
+        <span style="flex:1;text-transform:capitalize">${esc(r.d.toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}))}</span>
         <small style="color:${r.n?'#b91c1c':'var(--text3)'};font-weight:700">${r.n?r.n+' inscrit(s)':'vide'}</small></label>`).join('')}
     </div>
     <div style="display:flex;gap:8px;margin-top:12px">
@@ -7318,7 +7320,7 @@ function agRender(){
   const line='rgba(128,128,128,.28)', half='rgba(128,128,128,.12)';
   let unparsed=[];
   const head=days.map(d=>{ const off=isClosed(d)||outOfRange(d);
-    return `<div style="flex:1;text-align:center;padding:6px 2px;font-size:.78rem;font-weight:800;border-left:1px solid ${line};${off?'background:rgba(128,128,128,.12);color:#9ca3af':''}">${esc(d.toLocaleDateString(LOC,{weekday:'short',day:'numeric',month:'short'}))}${isClosed(d)?'<div style="font-size:.6rem">🚫 bloqué</div>':''}</div>`; }).join('');
+    return `<div style="flex:1;text-align:center;padding:6px 2px;font-size:.78rem;font-weight:800;border-left:1px solid ${line};${off?'background:rgba(128,128,128,.12);color:#9ca3af':''}">${esc(d.toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}))}${isClosed(d)?'<div style="font-size:.6rem">🚫 bloqué</div>':''}</div>`; }).join('');
   const hours=[]; for(let h=7;h<18;h++) hours.push(`<div style="position:absolute;top:${(h-7)*AG_PH-7}px;right:4px;font-size:.68rem;color:var(--text3)">${h}:00</div>`);
   let blocks='';
   days.forEach((d,idx)=>{
@@ -7410,7 +7412,7 @@ async function agMove(fromK, slot, idx, st, dur){
   if(isClosed(d)||outOfRange(d)){ toast('⚠️ Journée bloquée ou hors saison','error'); return; }
   const err=pgTimeError(newS); if(err){ toast('⚠️ '+err,'error'); return; }
   const n=getSlot(fromK,slot).length;
-  if(toK!==fromK && n && !confirm(`Déplacer la séance ${slot} (${n} inscrit(s)) vers le ${d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'})} à ${newS} ?\nLes inscrits suivent la séance.`)) return;
+  if(toK!==fromK && n && !confirm(`Déplacer la séance ${slot} (${n} inscrit(s)) vers le ${d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})} à ${newS} ?\nLes inscrits suivent la séance.`)) return;
   try{
     if(toK===fromK) await pgRenameKayakSlot(fromK, slot, newS);
     else await pgMoveSlotToDay(fromK, slot, toK, newS);
@@ -7471,7 +7473,7 @@ function pgRenderSheet(){
   const c = cap(slot,dateK,act);
   const hasCustomCap = isKayak && S.dateCapacity && S.dateCapacity[dateK] && S.dateCapacity[dateK][slot]!=null;
   const d = parseDate(dateK);
-  const title = d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const title = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const teams = (S.teams||[]).map(tm=>({...tm, members:(tm.members||[]).filter(m=>m.athlete)})).filter(tm=>tm.members.length);
   const nHere = tm => tm.members.filter(m=>friseHere(m.athlete.full_name||'',dateK)).length;
   const fld = 'style="width:100%;padding:6px 8px;font-size:.85rem"';
@@ -7581,7 +7583,7 @@ function pgApplyBlockHtml(dateK, slot){
   const days = [];
   attDays().forEach(({d,k})=>{ if(k===dateK) return; try{ if(!isClosed(d) && allSlots(k).includes(slot)) days.push({k,d}); }catch(e){} });
   if(!days.length) return `<p style="font-size:.74rem;color:var(--text3);margin:12px 0 0">📅 Aucune autre date n'a une séance « ${esc(slot)} » : rien à appliquer en lot.</p>`;
-  const chip = ({k,d}) => `<label style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;cursor:pointer" data-dow="${d.getDay()}"><input type="checkbox" class="pg-ap-chk" value="${k}" onchange="pgApCount()">${esc(d.toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'}))}</label>`;
+  const chip = ({k,d}) => `<label style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;cursor:pointer" data-dow="${d.getDay()}"><input type="checkbox" class="pg-ap-chk" value="${k}" onchange="pgApCount()">${esc(d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}))}</label>`;
   const opt = (id,txt) => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;margin:2px 10px 2px 0"><input type="checkbox" id="${id}">${txt}</label>`;
   return `<details style="margin-top:14px;border:1.5px solid #bfdbfe;border-radius:8px;padding:8px 10px;background:#eff6ff">
     <summary style="font-weight:800;font-size:.85rem;cursor:pointer">📅 Appliquer aussi à d'autres dates <span id="pgApCnt" style="font-weight:600;color:var(--text3)"></span></summary>
@@ -7821,7 +7823,7 @@ function renderAttend(keepScroll){
   days.forEach(({k})=>{ const di=dayInfo[k]; if(di.closed) return; if(di.tot>0) openDays++; season+=di.tot; if(di.tot>peak.v) peak={k,v:di.tot};
     slots.forEach(sl=>{ const c=M[k][sl]; if(c&&c.exists&&!c.blocked) slotTot[sl]=(slotTot[sl]||0)+c.n; }); });
   const best=Object.entries(slotTot).sort((a,b)=>b[1]-a[1])[0];
-  const fmtD=k=>fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'});
+  const fmtD=k=>fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   document.getElementById('attIntro').textContent = L("Effectif inscrit par jour et par créneau sur toute la saison. Clique sur une case pour ouvrir la séance dans le planning.","Registered headcount per day and per slot across the season. Click a cell to open the session in the planning.");
   document.getElementById('attSummary').innerHTML = `${season} ${esc(L('inscriptions','registrations'))} · ${openDays} ${esc(L('jours avec inscrits','days with registrations'))}${peak.v?` · ${esc(L('pic','peak'))} : <b>${peak.v}</b> (${esc(fmtD(peak.k))})`:''}${best&&best[1]?` · ${esc(L('créneau le plus fréquenté','busiest slot'))} : <b>${esc(best[0])}</b> (${best[1]})`:''}`;
   // contrôles
@@ -7909,7 +7911,7 @@ async function auditFixAdd(rowId,name){
   await auditRun();
 }
 function auditCompute(profs){
-  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   const teams=S.teams||[], frows=FQ.rows||[];
   const sections=[]; let nBad=0, nWarn=0;
   const mk=()=>{ const it=[]; return { it, add:(lv,t,fix)=>{ it.push({lv,t,fix}); if(lv==='bad') nBad++; else if(lv==='warn') nWarn++; } }; };
@@ -8030,7 +8032,7 @@ async function diagRun(){
   if(!typed||!dateK){ out.innerHTML=`<p style="color:var(--text3)">${esc(L("Saisis un nom et une date.","Enter a name and a date."))}</p>`; return; }
   out.innerHTML=`<p style="color:var(--text3)">${esc(L('Analyse…','Analyzing…'))}</p>`;
   const items=[]; const add=(lv,t)=>items.push({lv,t});
-  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'numeric',month:'short',year:'numeric'});
+  const fmt=k=>fqParse(k).toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   // 1) athlète + team
   const q=fqNorm(typed).split(' ').filter(Boolean);
   const matches=(S.athletes||[]).filter(a=>{ const tk=fqNorm(a.full_name).split(' '); return q.every(w=>tk.some(x=>x.startsWith(w))); });
@@ -8224,7 +8226,7 @@ function histRender(){
 function histRenderList(){
   const box=document.getElementById('histList'); if(!box) return;
   const fmtT=iso=>new Date(iso).toLocaleString(LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-  const fmtD=k=>k?fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'}):'';
+  const fmtD=k=>k?fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}):'';
   const rows=HIST.rows.filter(histFilterOk);
   if(!rows.length){ box.innerHTML=`<p style="color:var(--text3);font-size:.85rem">${esc(L('Aucune entrée.','No entries.'))}</p>`; return; }
   box.innerHTML=`<div style="font-size:.72rem;color:var(--text3);margin-bottom:6px">${rows.length} ${esc(L('entrée(s)','entries'))}</div>`+rows.map(h=>{
@@ -8400,7 +8402,7 @@ function pgOpenReadonlySlot(dateK, slot, act){
   const store = getSlot(dateK,slot,kayak?'kayak':'muscu');
   const c = cap(slot,dateK,kayak?'kayak':'muscu');
   const d = parseDate(dateK);
-  const title = d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const title = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const kx = kayak && isKayakCross(dateK,slot);
   const el = document.createElement('div'); el.id='pgSheet';
   el.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow:auto';
@@ -8438,7 +8440,7 @@ function pgRenderUserSheet(){
   const locked = isKayak && isLocked(dateK,slot);
   const closed = !!cfg.blocked || locked;
   const d = parseDate(dateK);
-  const title = d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const title = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   const inSlot = new Set(store.map(a=>(a.name||'').trim().toLowerCase()));
   const members = (S.myTeam.members||[]).filter(m=>m.athlete).map(m=>m.athlete);
   const friseOn = friseRestrictActive();
@@ -8602,7 +8604,7 @@ function pgRenderMultiSheet(){
   const days = Object.keys(_pgMulti.sel).sort();
   const sessions = days.map(k=>{
     const d = parseDate(k);
-    const lab = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'});
+    const lab = d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
     const slots = [..._pgMulti.sel[k]].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b));
     return `<div style="display:flex;gap:6px;align-items:flex-start;padding:4px 0;border-bottom:1px solid var(--border);font-size:.84rem">
       <b style="min-width:92px;text-transform:capitalize">${esc(lab)}</b>
@@ -8707,7 +8709,7 @@ function printPlanningGrid(baseDate){
   const ws = weekStart(baseDate || S.currentDate);
   const months = t('months');
   const we = new Date(ws); we.setDate(ws.getDate()+6);
-  const weekLabel = `${ws.getDate()} ${months[ws.getMonth()]} – ${we.getDate()} ${months[we.getMonth()]} ${we.getFullYear()}`;
+  const weekLabel = `${fmtDt(ws)} – ${fmtDt(we)}`;
   const isKayak = _pgActivity==='kayak';
   const days=[];
   for(let i=0;i<7;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);days.push(d);}
@@ -8736,7 +8738,7 @@ function printPlanningGrid(baseDate){
   <h2>${isKayak?'🚣 Kayak':'🏋️ Fitness'} — Planning ${weekLabel}</h2>
   <p style="font-size:9px;color:#6b7280">Printed ${new Date().toLocaleString('en-GB')}</p>
   <table><thead><tr><th>Slot</th>`;
-  days.forEach((d,i)=>{html+=`<th>${dowLabels[i]}<br>${d.getDate()} ${months[d.getMonth()]}</th>`;});
+  days.forEach((d,i)=>{html+=`<th>${dowLabels[i]}<br>${fmtDm(d)}</th>`;});
   html+=`</tr></thead><tbody>`;
   slotRows.forEach(slot=>{
     html+=`<tr><td>${slot}</td>`;
@@ -8898,7 +8900,7 @@ function renderMdregWeek(){
   const ws = MR.weekStart;
   const we = new Date(ws); we.setDate(ws.getDate()+6);
   document.getElementById('mdregWeekLabel').textContent =
-    `${ws.getDate()} ${t('months')[ws.getMonth()]} — ${we.getDate()} ${t('months')[we.getMonth()]} ${we.getFullYear()}`;
+    `${fmtDt(ws)} — ${fmtDt(we)}`;
 
   const grid = document.getElementById('mdregDaysGrid');
   // En-têtes jours
@@ -8942,7 +8944,7 @@ function renderMdregSlots(refDay){
   const days = [...MR.selectedDays].sort();
   const shortLabel = k=>{
     const d = parseDate(k);
-    return `${t('calHeads')[(d.getDay()+6)%7]} ${d.getDate()} ${t('months')[d.getMonth()].slice(0,3)}`;
+    return `${t('calHeads')[(d.getDay()+6)%7]} ${fmtDm(d)}`;
   };
 
   if(MR.activity==='muscu'){
@@ -9607,7 +9609,7 @@ function buildAttendancePages(dateK, act, slots, extraLabel, extraKey, ctx){
 function attendancePagesForDay(dateK, act){
   const d = parseDate(dateK);
   if(isClosed(d) || outOfRange(d)) return [];
-  const dateStr = `${t('dowFull')[d.getDay()]} ${d.getDate()} ${t('months')[d.getMonth()]} ${d.getFullYear()}`;
+  const dateStr = `${t('dowFull')[d.getDay()]} ${fmtDt(d)}`;
   const icon = act==='muscu' ? '🏋️' : '🚣';
   const sectionLabel = act==='muscu' ? t('printMuscuSection') : t('printKayakSection');
   const extraLabel = act==='muscu' ? t('printColNat') : t('printColDossard');
@@ -9658,7 +9660,7 @@ function printWeekOverview(baseDate){
   const ws = weekStart(baseDate || S.currentDate);
   const we = new Date(ws); we.setDate(ws.getDate()+6);
   const months = t('months');
-  const label = `${ws.getDate()} ${months[ws.getMonth()]} → ${we.getDate()} ${months[we.getMonth()]} ${we.getFullYear()}`;
+  const label = `${fmtDt(ws)} → ${fmtDt(we)}`;
   const lines = (dateK, act) => {
     const slots = act==='muscu' ? (S.muscuSlots||[]) : allSlots(dateK);
     return [...slots].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b)).map(s=>{
@@ -9678,7 +9680,7 @@ function printWeekOverview(baseDate){
     const ka = lines(k,'kayak'), mu = lines(k,'muscu');
     if(!ka.length && !mu.length) continue;
     any = true;
-    rows += `<tr><td class="ov-day">${esc(t('dowFull')[d.getDay()])}<br><span>${d.getDate()} ${esc(months[d.getMonth()])}</span></td><td>${ka.join('')}</td><td>${mu.join('')}</td></tr>`;
+    rows += `<tr><td class="ov-day">${esc(t('dowFull')[d.getDay()])}<br><span>${fmtDm(d)}</span></td><td>${ka.join('')}</td><td>${mu.join('')}</td></tr>`;
   }
   if(!any){ toast('Aucune séance avec des inscrits cette semaine.','error'); return; }
   printAttendancePages([`<div class="ov-page">
@@ -9714,9 +9716,9 @@ function printWeekCalendar(baseDate, act){
   if(!any){ toast('Aucune séance ouverte cette semaine.','error'); return; }
   const T0 = Math.max(0,Math.floor(Math.min(t0,480)/60)*60), T1 = Math.min(1440,Math.ceil(Math.max(t1,1020)/60)*60), R = T1-T0;
   const we = new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+6);
-  const label = `${ws.getDate()} ${months[ws.getMonth()]} → ${we.getDate()} ${months[we.getMonth()]} ${we.getFullYear()}`;
+  const label = `${fmtDt(ws)} → ${fmtDt(we)}`;
   const dow = t('dowFull');
-  const head = days.map(x=>`<div class="wc-hd">${esc(dow[x.d.getDay()])} ${x.d.getDate()}<br><span class="wc-hs">${esc(months[x.d.getMonth()])}${x.off?' · fermé':''}</span></div>`).join('');
+  const head = days.map(x=>`<div class="wc-hd">${esc(dow[x.d.getDay()])} ${fmtDm(x.d)}<br><span class="wc-hs">${x.off?'fermé':'&nbsp;'}</span></div>`).join('');
   let lines='', hours='';
   for(let m=T0;m<=T1;m+=60){ const top=(m-T0)/R*100;
     lines+=`<div style="position:absolute;left:0;right:0;top:${top}%;border-top:1px solid #000;opacity:.35"></div>`;
@@ -9763,7 +9765,7 @@ function renderPrintPage(){
   if(!PR.week){ PR.week = weekStart(todayClamped()); }
   if(!PR.day){ PR.day = dk(todayClamped()); }
   const we=new Date(PR.week); we.setDate(we.getDate()+6);
-  const f=d=>d.toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  const f=d=>d.toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'});
   el.innerHTML=`
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
@@ -9869,7 +9871,7 @@ function buildText(){
   if(!S.selectedDate) return '';
   const d=S.selectedDate, k=dk(d);
   const dayName=t('dowFull')[d.getDay()];
-  let tx=`📅 ${t('appTitle')}\n${dayName} ${d.getDate()} ${t('months')[d.getMonth()]} ${d.getFullYear()}\n${'─'.repeat(30)}\n\n`;
+  let tx=`📅 ${t('appTitle')}\n${dayName} ${fmtDt(d)}\n${'─'.repeat(30)}\n\n`;
   allSlots().forEach(slot=>{
     const aths=getSlot(k,slot), c=cap(slot,k), st=slotStatus(k,slot);
     if(st==='locked') return;
@@ -9930,7 +9932,7 @@ function renderAuthPreview(){
   while(d<=end && count<6){
     const dow=d.getDay();
     if(dow!==0 && dow!==6){ // on exclut week-end par défaut pour l'aperçu public
-      const label=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+      const label=d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
       cards+=`<div class="ap-day"><span class="ap-day-label">${label}</span><span class="ap-day-slots">🌅 Morning · 🌇 Afternoon</span></div>`;
       count++;
     }
@@ -10122,7 +10124,7 @@ function renderCsWeek(){
   if(!grid) return;
   const ws = _csWeekStart, we = new Date(ws); we.setDate(ws.getDate()+6);
   const lbl = document.getElementById('csWeekLabel');
-  if(lbl) lbl.textContent = `${ws.getDate()} ${t('months')[ws.getMonth()]} — ${we.getDate()} ${t('months')[we.getMonth()]} ${we.getFullYear()}`;
+  if(lbl) lbl.textContent = `${fmtDt(ws)} — ${fmtDt(we)}`;
   const heads = t('calHeads').map(s=>s[0]);
   let h = heads.map(d=>`<div style="text-align:center;font-size:.65rem;color:var(--text3);padding-bottom:2px">${d}</div>`).join('');
   for(let i=0;i<7;i++){
@@ -10167,7 +10169,7 @@ function loadCustomSlotEditor(){
   const lblEl = document.getElementById('csEditorDateLabel');
   if(lblEl){
     const d = parseDate(dateK);
-    lblEl.textContent = `📅 ${d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long',year:'numeric'})}`;
+    lblEl.textContent = `📅 ${d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})}`;
   }
   renderCustomSlotEditor();
   document.getElementById('customSlotEditor').style.display = 'block';
