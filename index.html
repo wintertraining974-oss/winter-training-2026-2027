@@ -1558,7 +1558,7 @@ header .user-pill { color: #fff; }
       </div>
     </div>
     <hr style="margin:14px 0;border:none;border-top:1px solid var(--border)">
-    <div>
+    <div id="profilePwdWrap">
       <h4 style="margin-bottom:10px;font-size:.9rem">🔒 Changer mon mot de passe</h4>
       <div class="modal-fields">
         <div>
@@ -9510,6 +9510,7 @@ function previewBanner(){
 }
 function openProfile(){
   if(!S.session) return;
+  { const pwd=document.getElementById('profilePwdWrap'); if(pwd) pwd.style.display = (S.isAccueil && !S.isAdmin) ? 'none' : ''; }
   { const pw=document.getElementById('profilePreviewWrap'); if(pw){ pw.style.display = (S.profile && S.profile.is_admin) ? 'block' : 'none'; const sel=document.getElementById('previewRoleSel'); if(sel && S.previewRole) sel.value=S.previewRole; } }
   document.getElementById('profileEmailLine').textContent = `Connecté en tant que ${S.profile?.full_name||''} (${S.session.user.email})${S.isAdmin?' — Admin':''}`;
   const mine = [];
@@ -10323,6 +10324,7 @@ async function requestDataDeletion(){
 
 // ── Changement de mot de passe ───────────────────────────────────────
 async function changePassword(){
+  if(S.isAccueil && !S.isAdmin){ toast('🔒 Le mot de passe de ce compte est géré par l\'administrateur.','error'); return; }
   const pwd = document.getElementById('newPassword').value;
   const conf = document.getElementById('confirmPassword').value;
   const err = document.getElementById('pwdChangeErr');
