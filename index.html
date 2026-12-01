@@ -3009,6 +3009,7 @@ async function fqPeriodDelete(){
 async function setPage(page){
   if(page==='athletes' && !S.isAdmin) page='quickreg'; // onglet réservé à l'admin
   if(page==='print' && !S.isAdmin && !S.isAccueil) page='planning';
+  if(page==='freq' && S.isAccueil) page='planning';
   if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
   if(page==='attend' && !S.isAdmin) page='planning'; // fréquentation : admin uniquement
   if(page==='quickreg' && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
@@ -5053,7 +5054,7 @@ async function onAuthed(session){
   { const pbPr=document.getElementById('pbPrint'); if(pbPr) pbPr.style.display = (S.isAdmin || S.isAccueil) ? '' : 'none'; }
   { const pbAt0=document.getElementById('pbAttend'); if(pbAt0) pbAt0.style.display = S.isAdmin ? '' : 'none'; }
   const pbFq = document.getElementById('pbFreq');
-  if(pbFq) pbFq.style.display = '';
+  if(pbFq) pbFq.style.display = S.isAccueil ? 'none' : '';   // l'accueil : planning (lecture seule) + impression uniquement
   { const usePlanning = S.isReadonly || !QUICKREG_FOR_USERS;
     const pbQ0 = document.getElementById('pbQuickReg');
     if(pbQ0) pbQ0.style.display = !QUICKREG_FOR_USERS ? 'none' : '';
@@ -8351,8 +8352,33 @@ async function pgAddManual(){
 // true = l'onglet « Inscription rapide » reste visible pour les utilisateurs (comportement d'avant)
 var QUICKREG_FOR_USERS = false;
 
+// Lecture seule (accueil, consultation) : détail d'une séance sans aucune modification
+function pgOpenReadonlySlot(dateK, slot, act){
+  document.getElementById('pgSheet')?.remove();
+  const kayak = act!=='muscu';
+  const cfg = kayak ? getKayakSlotCfg(dateK,slot) : getMuscuSlotCfg(dateK,slot);
+  const store = getSlot(dateK,slot,kayak?'kayak':'muscu');
+  const c = cap(slot,dateK,kayak?'kayak':'muscu');
+  const d = parseDate(dateK);
+  const title = d.toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  const kx = kayak && isKayakCross(dateK,slot);
+  const el = document.createElement('div'); el.id='pgSheet';
+  el.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow:auto';
+  el.onclick=ev=>{ if(ev.target===el) pgCloseSheet(); };
+  el.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:var(--radius);box-shadow:0 10px 40px rgba(0,0,0,.3);width:100%;max-width:440px;padding:18px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+      <div><div style="font-size:.75rem;color:var(--text3)">${kayak?'🚣 Kayak':'🏋️ Fitness'} · 👁️ lecture seule</div>
+        <div style="font-size:1.05rem;font-weight:800;text-transform:capitalize">${esc(title)}</div>
+        <div style="font-size:.95rem;font-weight:700;color:var(--accent)">${esc(slot)} · ${store.length}/${c}${kx?' · 🏄 Kayak cross':''}${cfg.label?' · '+esc(cfg.label):''}</div>
+        ${cfg.blocked?'<div style="color:#b91c1c;font-weight:800;font-size:.85rem">🚫 Séance bloquée</div>':''}</div>
+      <button class="btn btn-sm" onclick="pgCloseSheet()">✕ Fermer</button></div>
+    <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px">
+      ${store.length ? store.map((a,i)=>`<div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:.88rem"><span style="color:var(--text3);width:22px">${i+1}.</span><span style="flex:1">${esc(a.name)}</span>${a.referent?`<small style="color:var(--text3)">${esc(a.referent)}</small>`:''}</div>`).join('') : '<p style="color:var(--text3);font-size:.85rem;margin:6px 0">Aucun inscrit.</p>'}
+    </div></div>`;
+  document.body.appendChild(el);
+}
 function pgOpenUserSlot(dateK, slot, act){
-  if(S.isReadonly){ toast("👁️ Ton compte est en mode consultation : tu ne peux pas t'inscrire.",'error'); return; }
+  if(S.isReadonly){ pgOpenReadonlySlot(dateK, slot, act); return; }
   if(!S.myTeam || !(S.myTeam.members||[]).some(m=>m.athlete)){
     toast("Aucune team avec des athlètes ne t'est attribuée : contacte l'administrateur.",'error'); return;
   }
@@ -9684,6 +9710,43 @@ function renderPrintPage(){
   if(!PR.day){ PR.day = dk(todayClamped()); }
   const we=new Date(PR.week); we.setDate(we.getDate()+6);
   const f=d=>d.toLocaleDateString(LOCALE(),{day:'numeric',month:'short'});
+  if(S.isAccueil && !S.isAdmin){
+    const box='border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px';
+    el.innerHTML=`
+    <div style="${box}">
+      <b>📋 Émargement par jour</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+        <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value">
+        <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
+        <button class="btn${PR.act==='muscu'?' btn-primary':''}" onclick="prSetAct('muscu')">🏋️ Muscu</button>
+        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ Imprimer l'émargement du jour</button>
+      </div>
+    </div>
+    <div style="${box}">
+      <b>🗓️ Impression par semaine</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+        <button class="btn btn-sm" onclick="prShift(-1)">◀</button>
+        <span style="font-weight:700">${f(PR.week)} → ${f(we)}</span>
+        <button class="btn btn-sm" onclick="prShift(1)">▶</button>
+        <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
+        <button class="btn${PR.act==='muscu'?' btn-primary':''}" onclick="prSetAct('muscu')">🏋️ Muscu</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Planning de la semaine (calendrier, 1 page)</button>
+        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ Feuilles d'émargement de la semaine</button>
+      </div>
+    </div>
+    <div style="${box}">
+      <b>👀 Aperçu des horaires et effectifs</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+        <button class="btn btn-sm" onclick="prShift(-1)">◀</button>
+        <span style="font-weight:700">${f(PR.week)} → ${f(we)}</span>
+        <button class="btn btn-sm" onclick="prShift(1)">▶</button>
+        <button class="btn btn-primary" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
+      </div>
+    </div>`;
+    return;
+  }
   el.innerHTML=`
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
