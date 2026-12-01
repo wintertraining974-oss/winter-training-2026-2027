@@ -1548,7 +1548,7 @@ header .user-pill { color: #fff; }
       <p style="font-size:.75rem;color:var(--text3);margin-bottom:8px">Aperçu de ce que voit un compte avec ce rôle (la page se recharge). Tu reviens en admin avec le bandeau en haut.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <select class="field" id="previewRoleSel" style="flex:1;min-width:200px">
-          <option value="accueil">🖨️ Accueil (planning + impressions)</option>
+          <option value="accueil">🖨️ Accueil (impressions + agenda + frise)</option>
           <option value="readonly">👁️ Lecture seule (consultation)</option>
           <option value="suivi">📝 Suivi (lecture du suivi)</option>
           <option value="admin2">🛡️ Admin 2 (sans paramètres du planning)</option>
@@ -3023,7 +3023,6 @@ async function fqPeriodDelete(){
 async function setPage(page){
   if(page==='athletes' && !S.isAdmin) page='quickreg'; // onglet réservé à l'admin
   if(page==='print' && !S.isAdmin && !S.isAccueil) page='planning';
-  if(page==='freq' && S.isAccueil) page='planning';
   if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
   if(page==='attend' && !S.isAdmin) page='planning'; // fréquentation : admin uniquement
   if(page==='quickreg' && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
@@ -5075,7 +5074,7 @@ async function onAuthed(session){
   { const pbPr=document.getElementById('pbPrint'); if(pbPr) pbPr.style.display = (S.isAdmin || S.isAccueil) ? '' : 'none'; }
   { const pbAt0=document.getElementById('pbAttend'); if(pbAt0) pbAt0.style.display = S.isAdmin ? '' : 'none'; }
   const pbFq = document.getElementById('pbFreq');
-  if(pbFq) pbFq.style.display = S.isAccueil ? 'none' : '';   // l'accueil : planning (lecture seule) + impression uniquement
+  if(pbFq) pbFq.style.display = '';   // frise : lecture seule pour l'accueil (modification = admin uniquement)
   { const usePlanning = S.isReadonly || !QUICKREG_FOR_USERS;
     const pbQ0 = document.getElementById('pbQuickReg');
     if(pbQ0) pbQ0.style.display = !QUICKREG_FOR_USERS ? 'none' : '';
@@ -10458,7 +10457,7 @@ function filterRequests(filter){
           <option value="referent" ${role==='referent'?'selected':''}>👤 Référent (inscrit/modifie)</option>
           <option value="readonly" ${role==='readonly'?'selected':''}>👁️ Lecture seule (visuel)</option>
           <option value="suivi" ${role==='suivi'?'selected':''}>📊 Référent + Suivi (lecture seule)</option>
-          <option value="accueil" ${role==='accueil'?'selected':''}>🖨️ Accueil (planning + impressions)</option>
+          <option value="accueil" ${role==='accueil'?'selected':''}>🖨️ Accueil (impressions + agenda + frise)</option>
           ${(!S.isAdmin2||role==='admin2')?`<option value="admin2" ${role==='admin2'?'selected':''} ${S.isAdmin2?'disabled':''}>🛡️ Admin 2 (sans paramètres du planning)</option>`:''}
         </select>
         <button class="btn btn-sm" style="font-size:.72rem" onclick="adminSendReset('${esc(p.email)}')">🔑 Lien de réinitialisation</button>
@@ -10483,7 +10482,7 @@ async function updateUserRole(userId, role){
   if(error){ toast("Erreur lors du changement de rôle : "+error.message,"error"); return; }
   const p = _allProfiles.find(x=>x.id===userId);
   if(p) p.role = role;
-  toast(role==='readonly' ? '👁️ Compte passé en lecture seule.' : role==='accueil' ? '🖨️ Compte passé en Accueil (planning + impressions).' : role==='admin2' ? '🛡️ Compte passé en Admin 2.' : role==='suivi' ? '📊 Compte passé en référent + Suivi (lecture seule).' : '👤 Compte passé en référent.', 'success');
+  toast(role==='readonly' ? '👁️ Compte passé en lecture seule.' : role==='accueil' ? '🖨️ Compte passé en Accueil (impressions + agenda + frise).' : role==='admin2' ? '🛡️ Compte passé en Admin 2.' : role==='suivi' ? '📊 Compte passé en référent + Suivi (lecture seule).' : '👤 Compte passé en référent.', 'success');
 }
 
 async function approveUser(userId, name, email, arrival, departure){
