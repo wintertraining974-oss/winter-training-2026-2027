@@ -410,6 +410,9 @@ select.field { min-width: 110px; cursor: pointer; }
 .pg-act-btn.active { background:var(--accent);color:white;border-color:var(--accent); }
 .pg-act-btn.muscu-act.active { background:#0d9488;border-color:#0d9488; }
 
+/* Champs date : affichage JJ/MM/AAAA quel que soit le réglage du navigateur */
+input[type=date].dmy-on, input[type=date].dmy-on::-webkit-datetime-edit, input[type=date].dmy-on::-webkit-datetime-edit-fields-wrapper { color: transparent !important; }
+input[type=date].dmy-on { background-repeat: no-repeat; background-color: var(--white,#fff); cursor: pointer; }
 </style>
 
 <style id="sevi-theme">
@@ -11093,6 +11096,35 @@ function renderRecap(start, days){
 
   // ⏱ Temps réel : rechargement silencieux toutes les 10 secondes
   setInterval(silentReload, 10000);
+})();
+
+// ── Champs date : toujours affichés en JJ/MM/AAAA (la valeur reste AAAA-MM-JJ en interne) ──
+(function(){
+  function paint(inp){
+    const v=inp.value||'';
+    if(inp._dmyV===v && inp._dmyOk) return; inp._dmyV=v; inp._dmyOk=1;
+    const cs=getComputedStyle(inp);
+    const txt=v ? v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4) : 'jj/mm/aaaa';
+    const col=v ? '#111827' : '#9ca3af';
+    const fs=parseFloat(cs.fontSize)||14;
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(txt.length*fs*0.62)+4}" height="${Math.ceil(fs*1.5)}"><text x="1" y="${Math.round(fs*1.15)}" font-size="${fs}" font-family="Arial,Helvetica,sans-serif" font-weight="${cs.fontWeight>=600?600:400}" fill="${col}">${txt}</text></svg>`;
+    inp.style.backgroundImage=`url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+    inp.style.backgroundPosition=`${cs.paddingLeft||'8px'} center`;
+  }
+  function enhance(inp){
+    if(!inp._dmy){
+      inp._dmy=1; inp.classList.add('dmy-on');
+      inp.addEventListener('click',()=>{ try{ inp.showPicker(); }catch(e){} });
+      inp.addEventListener('keydown',e=>{
+        if(e.key==='Enter'||e.key===' '){ e.preventDefault(); try{ inp.showPicker(); }catch(_){} }
+        else if(/^\d$/.test(e.key)) e.preventDefault();      // saisie au clavier désactivée : on choisit dans le calendrier
+      });
+      ['input','change'].forEach(ev=>inp.addEventListener(ev,()=>{ inp._dmyOk=0; paint(inp); }));
+    }
+    paint(inp);
+  }
+  function scan(){ document.querySelectorAll('input[type=date]').forEach(enhance); }
+  setInterval(scan,400); document.addEventListener('DOMContentLoaded',scan);
 })();
 </script>
 </body>
