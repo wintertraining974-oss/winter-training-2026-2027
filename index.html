@@ -4349,6 +4349,8 @@ function renderAdminTeams(){
 //  Appliqué au DOM (texte, placeholder, title), aux toasts et aux confirm().
 // ══════════════════════════════════════════════════════════════
 function L(fr, en){ return LANG==='en' ? en : fr; }
+// Date lisible JJ/MM/AAAA à partir d'une clé AAAA-MM-JJ
+function fmtDMY(k){ return (typeof k==='string' && /^\d{4}-\d{2}-\d{2}/.test(k)) ? k.slice(8,10)+'/'+k.slice(5,7)+'/'+k.slice(0,4) : k; }
 function LOCALE(){ return LANG==='en' ? 'en-GB' : 'fr-FR'; }
 
 var EN_PHRASES = {
@@ -9334,7 +9336,7 @@ async function submitMultiReg(){
   }
   let allowOverflow = false;
   if(overflowList.length){
-    const lines = overflowList.map(o=>`• ${o.dateK} ${o.slot} — ${o.free} ${t('ovPlaces')}`).join('\n');
+    const lines = overflowList.map(o=>`• ${fmtDMY(o.dateK)} ${o.slot} — ${o.free} ${t('ovPlaces')}`).join('\n');
     allowOverflow = confirm(t('ovConfirm').replace('{n}',participants.length) + '\n\n' + lines);
   }
 
@@ -9360,7 +9362,7 @@ async function submitMultiReg(){
       // Doublons : une personne déjà inscrite dans cette catégorie ce jour-là est ignorée
       const eligible = participants.filter(p=>{
         if(!friseAllows(p.name, dateK)){ if(!days.some(d=>friseAllows(p.name,d)) && !outside.includes(p.name)) outside.push(p.name); return false; }
-        if(alreadyRegisteredInCategory(dateK, slot, act, p.name)){ duplicates.push(`${p.name} (${dateK} ${slot})`); return false; }
+        if(alreadyRegisteredInCategory(dateK, slot, act, p.name)){ duplicates.push(`${p.name} (${fmtDMY(dateK)} ${slot})`); return false; }
         return true;
       });
       if(!eligible.length){ continue; }
@@ -9404,7 +9406,7 @@ async function submitMultiReg(){
     const skipTxt = skipped ? t('qrSkippedTpl').replace('{n}',skipped) : '';
     toast(t('qrCreatedTpl').replace('{n}',created).replace('{skip}',skipTxt),'success');
   } else if(errors.length){
-    toast(`❌ Erreur serveur (${errors[0].dateK} ${errors[0].slot}) : ${errors[0].message}`,'error');
+    toast(`❌ Erreur serveur (${fmtDMY(errors[0].dateK)} ${errors[0].slot}) : ${errors[0].message}`,'error');
   } else if(!duplicates.length && !outside.length){
     toast(t('qrNoneCreatedTpl').replace('{n}',skipped),'error');
   }
@@ -9537,7 +9539,7 @@ function openProfile(){
       <div class="profile-reg-item">
         <div class="profile-reg-meta">
           <b>${esc(a.name)} — ${esc(roleDisplay(a.role))}</b>
-          <span>${a.act==='muscu'?'🏋️':'🚣'} ${a.dateK} — ${a.slot}</span>
+          <span>${a.act==='muscu'?'🏋️':'🚣'} ${fmtDMY(a.dateK)} — ${a.slot}</span>
         </div>
         <button class="ath-btn del" onclick="removeAthlete('${a.dateK}','${a.slot}',${a.idx},'${a.act}'); openProfile();">✕ Annuler</button>
       </div>`).join('');
@@ -9970,7 +9972,7 @@ async function requestNextSlot(dateK, slot, act='kayak'){
   const next = nextSlotAfter(dateK, slot, act);
   if(!next){ toast('Aucun créneau suivant ce jour-là.','error'); return; }
   const def = S.profile?.full_name || '';
-  const raw = prompt(`Le créneau ${slot} est plein.\nDemande d'inscription sur ${next} (le ${dateK}).\n\nNoms des personnes (séparés par une virgule) :`, def);
+  const raw = prompt(`Le créneau ${slot} est plein.\nDemande d'inscription sur ${next} (le ${fmtDMY(dateK)}).\n\nNoms des personnes (séparés par une virgule) :`, def);
   if(raw===null) return;
   const names = raw.split(',').map(x=>x.trim()).filter(Boolean);
   if(!names.length){ toast('Indique au moins un nom.','error'); return; }
@@ -9986,7 +9988,7 @@ async function requestNextSlot(dateK, slot, act='kayak'){
     });
     if(error) throw error;
   }catch(e){ console.warn('slot_requests', e); toast('⚠️ Demande non enregistrée dans l\'app (table manquante ?), envoi par WhatsApp quand même.','error'); }
-  const msg = `🛶 WINTER TRAINING – Demande de créneau\n${requester} demande ${names.length} place(s) le ${dateK} sur ${next} (${slot} complet).\nPersonnes : ${names.join(', ')}\nÀ valider dans l'application (Suivi › Demandes de créneau).`;
+  const msg = `🛶 WINTER TRAINING – Demande de créneau\n${requester} demande ${names.length} place(s) le ${fmtDMY(dateK)} sur ${next} (${slot} complet).\nPersonnes : ${names.join(', ')}\nÀ valider dans l'application (Suivi › Demandes de créneau).`;
   window.open(`https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(msg)}`, '_blank');
   toast('📲 Demande envoyée. Envoie le message WhatsApp pour prévenir l\'admin.','success');
 }
@@ -10260,7 +10262,7 @@ function renderCustomSlotSummary(){
 }
 
 async function quickResetDate(dateK){
-  if(!confirm(`Supprimer les horaires personnalisés du ${dateK} ?`)) return;
+  if(!confirm(`Supprimer les horaires personnalisés du ${fmtDMY(dateK)} ?`)) return;
   delete S.customSlots[dateK];
   await saveConfig();
   renderCustomSlotSummary();
@@ -10604,7 +10606,7 @@ function openAdminUsers(){
           <div style="font-size:.75rem;color:var(--text3);padding-left:4px">
             ${(sessions[uid]||[]).map(s=>`
               <span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:10px;background:${s.kx?'#fff7ed':'#f0f7ff'};border:1px solid ${s.kx?'#f97316':'#1d4ed8'};color:${s.kx?'#c2410c':'#1e40af'}">
-                ${s.dateK} ${s.slot}${s.kx?' 🏄':''}
+                ${fmtDMY(s.dateK)} ${s.slot}${s.kx?' 🏄':''}
               </span>`).join('')}
           </div>
         </div>`).join('')
@@ -10758,7 +10760,7 @@ function renderDateCapSummary(){
 }
 
 async function quickResetDateCap(dateK){
-  if(!confirm(t('dcConfirmDeleteTpl').replace('{date}', dateK))) return;
+  if(!confirm(t('dcConfirmDeleteTpl').replace('{date}', fmtDMY(dateK)))) return;
   delete S.dateCapacity[dateK];
   await saveConfig();
   renderDateCapSummary();
