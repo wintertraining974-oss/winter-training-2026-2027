@@ -1543,6 +1543,20 @@ header .user-pill { color: #fff; }
       <p style="font-size:.75rem;color:var(--text3);margin-bottom:8px">Ces informations apparaîtront sur la facture générée dans la feuille de suivi.</p>
       <div id="profileTeamContactForm"></div>
     </div>
+    <div id="profilePreviewWrap" style="display:none;margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
+      <h4 style="margin-bottom:6px;font-size:.9rem">👁️ Voir l'appli comme…</h4>
+      <p style="font-size:.75rem;color:var(--text3);margin-bottom:8px">Aperçu de ce que voit un compte avec ce rôle (la page se recharge). Tu reviens en admin avec le bandeau en haut.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <select class="field" id="previewRoleSel" style="flex:1;min-width:200px">
+          <option value="accueil">🖨️ Accueil (planning + impressions)</option>
+          <option value="readonly">👁️ Lecture seule (consultation)</option>
+          <option value="suivi">📝 Suivi (lecture du suivi)</option>
+          <option value="admin2">🛡️ Admin 2 (sans paramètres du planning)</option>
+          <option value="referent">👤 Référent / utilisateur normal</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="previewStart(document.getElementById('previewRoleSel').value)">👁️ Voir</button>
+      </div>
+    </div>
     <hr style="margin:14px 0;border:none;border-top:1px solid var(--border)">
     <div>
       <h4 style="margin-bottom:10px;font-size:.9rem">🔒 Changer mon mot de passe</h4>
@@ -5013,6 +5027,12 @@ async function onAuthed(session){
     ({ data: profile } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle());
   }
   S.profile = profile;
+  // Aperçu « voir comme… » (super-admin uniquement) : l'interface se comporte comme le rôle choisi
+  S.previewRole = '';
+  if(profile && profile.is_admin){
+    const pv = previewRoleGet();
+    if(pv){ S.previewRole = pv; profile = { ...profile, is_admin:false, role:pv, approved:true, blocked:false }; }
+  }
   // « Admin 2 » : tous les droits admin SAUF les paramètres du planning (réservés au super-admin = is_admin)
   const _isAdm2 = !!(profile && !profile.is_admin && profile.role === 'admin2' && profile.approved && !profile.blocked);
   S.isAdmin = !!(profile && profile.is_admin) || _isAdm2;
@@ -5040,6 +5060,7 @@ async function onAuthed(session){
   }
 
   // Accès autorisé
+  previewBanner();
   document.getElementById('appHeader').style.display='flex';
   document.getElementById('appBody').style.display='block';
   // En lecture seule, pas d'intérêt à ouvrir l'inscription rapide : direct sur le planning
@@ -9458,8 +9479,21 @@ async function removeAthlete(dateK,slot,idx,act='kayak'){
 }
 
 // ── Profil : "Mes inscriptions" ──────────────────────────────────────
+function previewRoleGet(){ try{ return sessionStorage.getItem('previewRole')||''; }catch(e){ return ''; } }
+function previewStart(role){ try{ sessionStorage.setItem('previewRole',role); }catch(e){} location.reload(); }
+function previewStop(){ try{ sessionStorage.removeItem('previewRole'); }catch(e){} location.reload(); }
+function previewBanner(){
+  document.getElementById('previewBar')?.remove();
+  if(!S.previewRole) return;
+  const names={accueil:'Accueil',readonly:'Lecture seule',suivi:'Suivi',admin2:'Admin 2',referent:'Référent'};
+  const b=document.createElement('div'); b.id='previewBar';
+  b.style.cssText='position:sticky;top:0;z-index:9500;background:#7c3aed;color:#fff;padding:7px 12px;font-size:.82rem;font-weight:700;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
+  b.innerHTML=`<span>👁️ Aperçu : tu vois l'appli comme un compte « ${names[S.previewRole]||S.previewRole} »</span><button class="btn btn-sm" style="background:#fff;color:#7c3aed" onclick="previewStop()">↩ Revenir en admin</button>`;
+  document.body.insertBefore(b, document.body.firstChild);
+}
 function openProfile(){
   if(!S.session) return;
+  { const pw=document.getElementById('profilePreviewWrap'); if(pw){ pw.style.display = (S.profile && S.profile.is_admin) ? 'block' : 'none'; const sel=document.getElementById('previewRoleSel'); if(sel && S.previewRole) sel.value=S.previewRole; } }
   document.getElementById('profileEmailLine').textContent = `Connecté en tant que ${S.profile?.full_name||''} (${S.session.user.email})${S.isAdmin?' — Admin':''}`;
   const mine = [];
   Object.keys(S.data).forEach(dateK=>{
