@@ -1356,7 +1356,10 @@ header .user-pill { color: #fff; }
       <div style="margin-top:24px;border-top:2px solid var(--border);padding-top:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <h3 style="margin:0">💶 Récapitulatif / Facture du groupe</h3>
-          <button class="btn btn-sm" onclick="printSuiviInvoice()">🖨️ Imprimer la facture</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm btn-primary" onclick="printSuiviInvoiceOnePage()">🖨️ Facture sur 1 page</button>
+            <button class="btn btn-sm" onclick="printSuiviInvoice()">🖨️ Facture détaillée (par athlète)</button>
+          </div>
         </div>
         <div id="suiviRecap"></div>
       </div>
@@ -3642,6 +3645,91 @@ function suiviSplitName(full){
   return { last:parts[parts.length-1], first:parts.slice(0,-1).join(' ') };
 }
 // Imprime la facture du groupe : coordonnées, récapitulatif par athlète (NOM / Prénom) puis détail de chaque séance.
+// ── Facture sur UNE page : coordonnées du groupe + récapitulatif par athlète + séances par jour ──
+// La taille du texte s'ajuste automatiquement pour que tout tienne sur une page A4 portrait.
+function printSuiviInvoiceOnePage(){
+  const { perPerson, grand, teamName, contact, periodLabel } = computeSuiviTotals();
+  if(!teamName){ toast('Choisis un groupe.','error'); return; }
+  const c = contact||{}, LOC = LOCALE();
+  const eur = n => `${n.toLocaleString(LOC)} €`;
+  const today = new Date().toLocaleDateString(LOC,{day:'2-digit',month:'2-digit',year:'numeric'});
+  const price = ty=>(ty==='kayak_cross_rental'||ty==='kayak_cross_rental_pm')?SUIVI_PRICES.kayak_cross_rental:(ty==='muscu'?SUIVI_PRICES.muscu:SUIVI_PRICES.kayak);
+  const th='border:1px solid #000;padding:.25em .4em;background:#e5e5e5;font-weight:800;text-align:center';
+  const td='border:1px solid #000;padding:.2em .4em';
+  const addr=[c.street,[c.postal_code,c.city].filter(Boolean).join(' '),c.country].filter(Boolean).join(', ');
+  const kx=Array.isArray(c.kx_boats)&&c.kx_boats.length?c.kx_boats.join(', '):'';
+  const line=(l,v)=>v?`<tr><td style="padding:0 .8em 0 0;color:#444;white-space:nowrap;vertical-align:top">${l}</td><td style="font-weight:700">${esc(v)}</td></tr>`:'';
+
+  // Athlètes
+  const rows = perPerson.map(pp=>({ ...pp, ...suiviSplitName(pp.name) }))
+    .sort((x,y)=>x.last.localeCompare(y.last,LOC)||x.first.localeCompare(y.first,LOC));
+  // Séances par jour
+  const byDay={};
+  suiviScopedRows().forEach(r=>{
+    const d=(byDay[r.date] ||= { kayak:0, kx:0, rent:0, muscu:0, amt:0 });
+    if(r.type==='kayak'||r.type==='kayak_pm') d.kayak++;
+    else if(r.type==='kayak_cross'||r.type==='kayak_cross_pm') d.kx++;
+    else if(r.type==='kayak_cross_rental'||r.type==='kayak_cross_rental_pm') d.rent++;
+    else if(r.type==='muscu') d.muscu++;
+    else return;
+    d.amt+=price(r.type);
+  });
+  const dates=Object.keys(byDay).sort();
+  const fmtDay=k=>fqParse(k).toLocaleDateString(LOC,{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
+
+  let h=`<div class="inv1">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #000;padding-bottom:.4em;margin-bottom:.7em">
+      <div><div class="inv-big" style="font-weight:900">FACTURE</div><div>Stage d'entraînement — kayak</div></div>
+      <div style="text-align:right">Émise le <b>${esc(today)}</b><br>${periodLabel?esc(periodLabel):'Toutes périodes confondues'}</div>
+    </div>
+    <div style="display:flex;gap:2.5em;margin-bottom:.8em">
+      <div style="flex:1.4">
+        <div style="font-weight:800;border-bottom:1px solid #000;margin-bottom:.3em">Facturé à</div>
+        <table style="border-collapse:collapse">${line('Groupe',teamName)}${line('Référent',c.referent)}${line('Club',c.club)}${line('Adresse',addr)}${line('Téléphone',c.phone)}${line('Email',c.email)}${line('Kayak cross',kx)}</table>
+      </div>
+      <div style="flex:1">
+        <div style="font-weight:800;border-bottom:1px solid #000;margin-bottom:.3em">Tarifs</div>
+        <table style="border-collapse:collapse">
+          <tr><td style="padding:0 .8em 0 0">Séance kayak / kayak cross</td><td style="font-weight:700">${eur(SUIVI_PRICES.kayak)}</td></tr>
+          <tr><td style="padding:0 .8em 0 0">Location kayak cross</td><td style="font-weight:700">${eur(SUIVI_PRICES.kayak_cross_rental)}</td></tr>
+          <tr><td style="padding:0 .8em 0 0">Musculation</td><td style="font-weight:700">${eur(SUIVI_PRICES.muscu)}</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="inv-mid" style="font-weight:800;border-bottom:2px solid #000;margin-bottom:.3em">Récapitulatif par athlète</div>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:.8em"><thead><tr>
+      <th style="${th};text-align:left">Nom</th><th style="${th};text-align:left">Prénom</th><th style="${th}">Kayak / KX</th><th style="${th}">Location KX</th><th style="${th}">Muscu</th><th style="${th}">Total</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr><td style="${td};font-weight:700">${esc(r.last)}</td><td style="${td}">${esc(r.first)}</td><td style="${td};text-align:center">${r.kayakSessions}</td><td style="${td};text-align:center">${r.rentals}</td><td style="${td};text-align:center">${r.counts.muscu}</td><td style="${td};text-align:right;font-weight:700">${eur(r.amount)}</td></tr>`).join('')}
+      <tr style="font-weight:900"><td style="${td};border-top:2px solid #000" colspan="2">TOTAL</td><td style="${td};border-top:2px solid #000;text-align:center">${grand.kayakSessions}</td><td style="${td};border-top:2px solid #000;text-align:center">${grand.rental}</td><td style="${td};border-top:2px solid #000;text-align:center">${grand.muscu}</td><td style="${td};border-top:2px solid #000;text-align:right">${eur(grand.amount)}</td></tr>
+    </tbody></table>
+    ${dates.length?`<div class="inv-mid" style="font-weight:800;border-bottom:2px solid #000;margin-bottom:.3em">Récapitulatif des séances par jour</div>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:.6em"><thead><tr>
+      <th style="${th};text-align:left">Date</th><th style="${th}">Kayak</th><th style="${th}">Kayak cross</th><th style="${th}">Location KX</th><th style="${th}">Muscu</th><th style="${th}">Montant</th></tr></thead><tbody>
+      ${dates.map(k=>{const d=byDay[k];return `<tr><td style="${td}">${esc(fmtDay(k))}</td><td style="${td};text-align:center">${d.kayak||''}</td><td style="${td};text-align:center">${d.kx||''}</td><td style="${td};text-align:center">${d.rent||''}</td><td style="${td};text-align:center">${d.muscu||''}</td><td style="${td};text-align:right">${eur(d.amt)}</td></tr>`;}).join('')}
+    </tbody></table>`:''}
+    <div style="text-align:right;font-weight:900" class="inv-mid">Total à régler : ${eur(grand.amount)}</div>
+  </div>`;
+
+  const pa=document.getElementById('printArea');
+  pa.innerHTML=h;
+  // Ajuste la taille du texte pour tenir sur une page (A4 portrait, marges 10 mm → ~273 mm utiles)
+  const st=document.createElement('style'); st.id='invOneStyle';
+  document.head.appendChild(st);
+  const css=f=>`@page{size:A4 portrait;margin:10mm}
+    #printArea .inv1,#printArea .inv1 *{font-family:Arial,Helvetica,sans-serif !important;font-size:${f}pt !important;line-height:1.2 !important;color:#000 !important}
+    #printArea .inv1 .inv-big{font-size:${(f*2.2).toFixed(1)}pt !important}
+    #printArea .inv1 .inv-mid{font-size:${(f*1.3).toFixed(1)}pt !important}`;
+  const prev=pa.getAttribute('style')||'';
+  pa.style.cssText='display:block;position:absolute;left:-10000px;top:0;width:190mm;visibility:hidden';
+  const maxPx=273*3.7795;
+  let f=10.5;
+  for(; f>=6; f-=0.5){ st.textContent=css(f); if(pa.scrollHeight<=maxPx) break; }
+  st.textContent=css(Math.max(6,f));
+  pa.setAttribute('style',prev);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
+}
+
 function printSuiviInvoice(){
   const { perPerson, grand, teamName, contact, periodLabel } = computeSuiviTotals();
   const c = contact||{};
