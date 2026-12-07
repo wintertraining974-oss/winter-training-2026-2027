@@ -4340,6 +4340,33 @@ function teamManagersLabel(tm){
   return names.length ? names.join(', ') : '';
 }
 
+// ── Onglet Team (admin) : une bulle par team ; un clic ouvre la fiche (athlètes + coordonnées) ──
+var ADM_TEAM_OPEN = null;
+function admTeamOpen(id){
+  ADM_TEAM_OPEN = id || null;
+  renderAdminTeams();
+  document.getElementById('adminAllTeamsList')?.scrollIntoView({block:'start',behavior:'smooth'});
+}
+function admTeamBubblesHtml(){
+  const LOC = LOCALE();
+  const list = [...S.teams].sort((a,b)=>(a.name||'').localeCompare(b.name||'',LOC));
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">` + list.map(tm=>{
+    const c = tm.contact_info || {};
+    const rows = fqTeamRows(tm.id), n = (tm.members||[]).length;
+    const noPeriod = !rows.length;
+    const who = [c.referent, c.club].filter(Boolean).join(' · ');
+    const kx = Array.isArray(c.kx_boats) && c.kx_boats.length ? c.kx_boats.join(', ') : '';
+    return `<button type="button" onclick="admTeamOpen('${tm.id}')" title="Ouvrir ${esc(tm.name)}"
+      style="text-align:left;cursor:pointer;background:var(--white);color:var(--text);border:2px solid ${noPeriod?'#f59e0b':'var(--border)'};border-radius:18px;padding:13px 15px;display:flex;flex-direction:column;gap:5px;box-shadow:0 1px 4px rgba(0,0,0,.08);font:inherit">
+      <span style="font-weight:800;font-size:1.02rem;line-height:1.2">${esc(tm.name)}</span>
+      <span style="font-size:.84rem">👥 <b>${n}</b> athlète${n>1?'s':''}</span>
+      <span style="font-size:.76rem;color:${noPeriod?'#b45309':'var(--text2)'}">${noPeriod ? '⚠️ pas de période' : '📅 '+rows.map(fqPeriodShort).join('<br>📅 ')}</span>
+      ${who?`<span style="font-size:.76rem;color:var(--text3)">👤 ${esc(who)}</span>`:''}
+      ${kx?`<span style="font-size:.74rem;color:var(--text3)">🛶 ${esc(kx)}</span>`:''}
+      <span class="slot-badge ${teamStatusBadgeClass(tm.status)}" style="align-self:flex-start">${esc(teamStatusLabel(tm.status))}</span>
+    </button>`;
+  }).join('') + `</div>`;
+}
 function renderAdminTeams(){
   if(!S.isAdmin) return;
 
@@ -4366,7 +4393,10 @@ function renderAdminTeams(){
 
   const allEl = document.getElementById('adminAllTeamsList');
   if(allEl){
-    allEl.innerHTML = S.teams.length ? S.teams.map(tm=>{
+    const openTm = ADM_TEAM_OPEN ? S.teams.find(x=>x.id===ADM_TEAM_OPEN) : null;
+    if(!openTm) ADM_TEAM_OPEN = null;
+    allEl.innerHTML = !S.teams.length ? `<p style="color:var(--text3);font-size:.85rem">${esc(t('aTeamsNoTeams'))}</p>` : !openTm ? admTeamBubblesHtml() :
+      `<div style="margin-bottom:10px"><button class="btn btn-sm" onclick="admTeamOpen(null)">◀ Toutes les équipes</button></div>` + [openTm].map(tm=>{
       const locked = tm.status==='validated';
       return `
       <div class="slot-card ${locked?'s-locked':'s-open'}" style="margin-bottom:10px">
@@ -4414,7 +4444,7 @@ function renderAdminTeams(){
           </details>
         </div>
       </div>`;
-    }).join('') : `<p style="color:var(--text3);font-size:.85rem">${esc(t('aTeamsNoTeams'))}</p>`;
+    }).join('');
   }
 
   populateManagerTeamSelect();
