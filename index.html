@@ -3042,7 +3042,7 @@ async function setPage(page){
   accueilLabels();
   if(page==='athletes' && !S.isAdmin) page='quickreg'; // onglet réservé à l'admin
   if(page==='print' && !S.isAdmin && !S.isAccueil && !S.isResp) page='planning';
-  if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
+  if(page==='suivi' && !S.isAdmin && (!S.isSuivi || S.isResp)) page='planning'; // admin (écriture) et rôle Suivi (lecture seule)
   if(page==='attend' && !S.isAdmin) page='planning'; // fréquentation : admin uniquement
   if(page==='quickreg' && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
   S.page = page;
@@ -5212,7 +5212,7 @@ async function onAuthed(session){
   if(pbQ) pbQ.style.display = S.isReadonly ? 'none' : '';
   if(pbT) pbT.style.display = S.isReadonly ? 'none' : '';
   if(pbA) pbA.style.display = S.isAdmin ? '' : 'none';
-  if(pbS) pbS.style.display = (S.isAdmin || S.isSuivi) ? '' : 'none'; // admin, ou rôle Suivi (lecture seule)
+  if(pbS) pbS.style.display = (S.isAdmin || (S.isSuivi && !S.isResp)) ? '' : 'none'; // admin, ou rôle Suivi (lecture seule)
   { const pbPr=document.getElementById('pbPrint'); if(pbPr) pbPr.style.display = (S.isAdmin || S.isAccueil || S.isResp) ? '' : 'none'; }
   { const pbAt0=document.getElementById('pbAttend'); if(pbAt0) pbAt0.style.display = S.isAdmin ? '' : 'none'; }
   const pbFq = document.getElementById('pbFreq');
