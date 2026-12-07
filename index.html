@@ -1438,14 +1438,15 @@ header .user-pill { color: #fff; }
           <input class="field" id="newUserLastName" placeholder="Nom" style="flex:1;min-width:120px">
         </div>
         <input class="field" id="newUserEmail" type="email" placeholder="Email" style="width:100%;margin-bottom:8px">
+        <input class="field" id="newUserPassword" type="text" autocomplete="off" placeholder="Mot de passe commun du rôle (vide = mot de passe provisoire généré)" style="width:100%;margin-bottom:8px">
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
           <label style="font-size:.8rem;color:var(--text2)">Rôle :</label>
           <select class="field" id="newUserRole" style="width:220px">
             <option value="referent">Référent — peut s'inscrire et modifier</option>
-            <option value="readonly">Lecture seule — visuel du site uniquement</option>
+            <option value="readonly">RESPONSABLE — lecture seule (agenda, frise, impression, suivi)</option>
             <option value="suivi">Référent + Suivi (lecture seule)</option>
-            <option value="accueil">Accueil — planning en lecture + impressions</option>
-            <option value="admin2">Admin 2 — tout sauf les paramètres du planning</option>
+            <option value="accueil">ACCUEIL — impressions + agenda + frise (rien à modifier)</option>
+            <option value="admin2">GESTION SITE — planning, impression, suivi (sans paramètres)</option>
           </select>
         </div>
         <button class="btn btn-primary btn-sm" onclick="adminCreateUserAccess()">Créer l'accès</button>
@@ -1554,10 +1555,10 @@ header .user-pill { color: #fff; }
       <p style="font-size:.75rem;color:var(--text3);margin-bottom:8px">Aperçu de ce que voit un compte avec ce rôle (la page se recharge). Tu reviens en admin avec le bandeau en haut.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <select class="field" id="previewRoleSel" style="flex:1;min-width:200px">
-          <option value="accueil">🖨️ Accueil (impressions + agenda + frise)</option>
-          <option value="readonly">👁️ Lecture seule (consultation)</option>
+          <option value="accueil">🖨️ ACCUEIL — impressions + agenda + frise</option>
+          <option value="readonly">👁️ RESPONSABLE (lecture seule)</option>
           <option value="suivi">📝 Suivi (lecture du suivi)</option>
-          <option value="admin2">🛡️ Admin 2 (sans paramètres du planning)</option>
+          <option value="admin2">🛡️ GESTION SITE — planning, impression, suivi (sans paramètres)</option>
           <option value="referent">👤 Référent / utilisateur normal</option>
         </select>
         <button class="btn btn-primary btn-sm" onclick="previewStart(document.getElementById('previewRoleSel').value)">👁️ Voir</button>
@@ -3027,7 +3028,12 @@ async function fqPeriodDelete(){
 }
 
 // Accueil : 3 onglets seulement, libellés simples
+function accountToolsVisibility(){
+  const hide = !!S.isAdmin2 || !S.isAdmin;   // GESTION SITE et comptes en lecture : pas de gestion des comptes / demandes d'accès
+  document.querySelectorAll('[onclick="openAdminUsers()"],[onclick="openAccessRequests()"]').forEach(b=>{ b.style.display = hide ? 'none' : ''; });
+}
 function accueilLabels(){
+  accountToolsVisibility();
   if(!(S.isAccueil && !S.isAdmin)) return;
   const set=(id,txt)=>{ const b=document.getElementById(id); if(b) b.textContent=txt; };
   set('pbPlanning','🗓 Agenda'); set('pbPrint','🖨️ Impression'); set('pbFreq','🧭 Frise');
@@ -3035,7 +3041,7 @@ function accueilLabels(){
 async function setPage(page){
   accueilLabels();
   if(page==='athletes' && !S.isAdmin) page='quickreg'; // onglet réservé à l'admin
-  if(page==='print' && !S.isAdmin && !S.isAccueil) page='planning';
+  if(page==='print' && !S.isAdmin && !S.isAccueil && !S.isResp) page='planning';
   if(page==='suivi' && !S.isAdmin && !S.isSuivi) page='quickreg'; // admin (écriture) et rôle Suivi (lecture seule)
   if(page==='attend' && !S.isAdmin) page='planning'; // fréquentation : admin uniquement
   if(page==='quickreg' && !QUICKREG_FOR_USERS) page='planning'; // le planning remplace l'inscription rapide
@@ -5141,7 +5147,7 @@ async function submitAuth(){
 
 async function logout(){
   await sb.auth.signOut();
-  S.session=null; S.profile=null; S.isAdmin=false; S.isAdmin2=false; S.isAccueil=false; S.isReadonly=false; S.isSuivi=false;
+  S.session=null; S.profile=null; S.isAdmin=false; S.isAdmin2=false; S.isAccueil=false; S.isReadonly=false; S.isSuivi=false; S.isResp=false; S.sharedAcct=false;
   adminPendingClear();
   ['pendingScreen','blockedScreen','resetPwdScreen','appHeader','appBody','readonlyBanner'].forEach(id=>{
     const el=document.getElementById(id);
@@ -5171,8 +5177,12 @@ async function onAuthed(session){
   // « Accueil » : consultation du planning + espace Impression (aucune inscription)
   S.isAccueil = !S.isAdmin && !!(profile && profile.role === 'accueil');
   S.isReadonly = !S.isAdmin && !!(profile && (profile.role === 'readonly' || profile.role === 'accueil'));
+  // « RESPONSABLE » (role readonly) : lecture seule de tout (agenda, frise, impression, suivi) — aucune modification
+  S.isResp = !S.isAdmin && !!(profile && profile.role === 'readonly');
+  // Comptes partagés (mot de passe commun) : ACCUEIL, RESPONSABLE, GESTION SITE → pas de changement de mot de passe
+  S.sharedAcct = !!(profile && !profile.is_admin && ['accueil','readonly','admin2'].includes(profile.role));
   // Rôle « Suivi » : comme un référent normal + page Suivi en lecture seule (aucun paramètre admin)
-  S.isSuivi = !S.isAdmin && !!(profile && profile.role === 'suivi');
+  S.isSuivi = !S.isAdmin && !!(profile && (profile.role === 'suivi' || profile.role === 'readonly'));
 
   // Masquer tous les écrans
   ['authScreen','pendingScreen','blockedScreen'].forEach(id=>{
@@ -5203,7 +5213,7 @@ async function onAuthed(session){
   if(pbT) pbT.style.display = S.isReadonly ? 'none' : '';
   if(pbA) pbA.style.display = S.isAdmin ? '' : 'none';
   if(pbS) pbS.style.display = (S.isAdmin || S.isSuivi) ? '' : 'none'; // admin, ou rôle Suivi (lecture seule)
-  { const pbPr=document.getElementById('pbPrint'); if(pbPr) pbPr.style.display = (S.isAdmin || S.isAccueil) ? '' : 'none'; }
+  { const pbPr=document.getElementById('pbPrint'); if(pbPr) pbPr.style.display = (S.isAdmin || S.isAccueil || S.isResp) ? '' : 'none'; }
   { const pbAt0=document.getElementById('pbAttend'); if(pbAt0) pbAt0.style.display = S.isAdmin ? '' : 'none'; }
   const pbFq = document.getElementById('pbFreq');
   if(pbFq) pbFq.style.display = '';   // frise : lecture seule pour l'accueil (modification = admin uniquement)
@@ -5214,7 +5224,7 @@ async function onAuthed(session){
     setPage(usePlanning ? 'planning' : 'quickreg'); }
   setTimeout(i18nSync,0);
   setTimeout(accueilLabels,150);
-  if(S.isAdmin) adminPendingStart();
+  if(S.isAdmin && !S.isAdmin2) adminPendingStart();
   document.getElementById('userPill').style.display='inline-flex';
   document.getElementById('userPill').textContent = (profile?.full_name || session.user.email);
   document.getElementById('profileBtn').style.display='inline-block';
@@ -6778,7 +6788,7 @@ function selectDay(k){
 // VUE PLANNING GRILLE
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 let _pgActivity = 'kayak'; // 'kayak' | 'muscu'
-let _pgView = (()=>{ try{ return localStorage.getItem('pgView')==='table' ? 'table' : 'cal'; }catch(e){ return 'cal'; } })(); // 'cal' = calendrier (heures à gauche) | 'table' = tableau par créneaux
+let _pgView = 'cal';   // vue agenda uniquement (la vue tableau n'est plus proposée) // 'cal' = calendrier (heures à gauche) | 'table' = tableau par créneaux
 var PC = { week:null, zoom:(()=>{ try{ return +localStorage.getItem('pcZoom')||96; }catch(e){ return 96; } })() };
 
 // ── Planning en pleine page : uniquement le planning, sans en-tête ni onglets ──
@@ -6869,7 +6879,6 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
-    <button class="btn btn-sm btn-primary" onclick="pgSetView('${_pgView==='cal'?'table':'cal'}')">${_pgView==='cal'?'📋 Vue tableau':'🗓 Vue calendrier'}</button>
     ${(S.isAdmin||S.isAccueil)?'':`<button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
     <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>`}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
@@ -7042,8 +7051,7 @@ function renderPlanningGrid(){
 //  Admin (kayak) : glisser-déposer pour déplacer, clic dans le vide pour ajouter une séance.
 // ══════════════════════════════════════════════════════════════
 function pgSetView(v){
-  _pgView = v==='table' ? 'table' : 'cal';
-  try{ localStorage.setItem('pgView', _pgView); }catch(e){}
+  _pgView = 'cal';
   renderPlanningGrid();
 }
 function pcClampWeek(d){
@@ -9635,7 +9643,7 @@ function previewBanner(){
 }
 function openProfile(){
   if(!S.session) return;
-  { const pwd=document.getElementById('profilePwdWrap'); if(pwd) pwd.style.display = (S.isAccueil && !S.isAdmin) ? 'none' : ''; }
+  { const pwd=document.getElementById('profilePwdWrap'); if(pwd) pwd.style.display = S.sharedAcct ? 'none' : ''; }
   { const pw=document.getElementById('profilePreviewWrap'); if(pw){ pw.style.display = (S.profile && S.profile.is_admin) ? 'block' : 'none'; const sel=document.getElementById('previewRoleSel'); if(sel && S.previewRole) sel.value=S.previewRole; } }
   document.getElementById('profileEmailLine').textContent = `Connecté en tant que ${S.profile?.full_name||''} (${S.session.user.email})${S.isAdmin?' — Admin':''}`;
   const mine = [];
@@ -10449,7 +10457,7 @@ async function requestDataDeletion(){
 
 // ── Changement de mot de passe ───────────────────────────────────────
 async function changePassword(){
-  if(S.isAccueil && !S.isAdmin){ toast('🔒 Le mot de passe de ce compte est géré par l\'administrateur.','error'); return; }
+  if(S.sharedAcct){ toast('🔒 Le mot de passe de ce compte est géré par l\'administrateur.','error'); return; }
   const pwd = document.getElementById('newPassword').value;
   const conf = document.getElementById('confirmPassword').value;
   const err = document.getElementById('pwdChangeErr');
@@ -10470,6 +10478,7 @@ let _requestFilter = 'pending';
 let _allProfiles = [];
 
 async function openAccessRequests(){
+  if(S.isAdmin2){ toast('Réservé au super-admin.','error'); return; }
   if(!S.isAdmin) return;
   const { data } = await sb.from('profiles').select('*').eq('is_admin', false).order('created_at', { ascending: false });
   _allProfiles = data || [];
@@ -10496,7 +10505,9 @@ async function adminCreateUserAccess(){
   const firstName = document.getElementById('newUserFirstName').value.trim();
   const lastName = document.getElementById('newUserLastName').value.trim();
   const role = document.getElementById('newUserRole').value;
+  const password = (document.getElementById('newUserPassword')?.value||'').trim();
   const msgEl = document.getElementById('newUserMsg');
+  if(password && password.length<8){ msgEl.style.color='#dc2626'; msgEl.textContent='Mot de passe : 8 caractères minimum.'; return; }
   msgEl.style.color=''; msgEl.textContent='';
   if(!email){ msgEl.style.color='#dc2626'; msgEl.textContent='Email requis.'; return; }
   msgEl.style.color='#6b7280'; msgEl.textContent='Création en cours…';
@@ -10508,7 +10519,7 @@ async function adminCreateUserAccess(){
         'Content-Type':'application/json'
       },
       body: JSON.stringify({
-        email, first_name:firstName, last_name:lastName, role
+        email, first_name:firstName, last_name:lastName, role, ...(password?{ password }:{})
       })
     });
     const out = await resp.json().catch(()=>({}));
@@ -10525,6 +10536,7 @@ async function adminCreateUserAccess(){
         ${out.tempPassword?`<button class="btn btn-sm" style="padding:2px 8px" onclick="navigator.clipboard.writeText('${esc(out.tempPassword)}');toast('Mot de passe copié','success')">📋 Copier</button>`:''}
       </span>`;
     document.getElementById('newUserEmail').value='';
+    if(document.getElementById('newUserPassword')) document.getElementById('newUserPassword').value='';
     document.getElementById('newUserFirstName').value='';
     document.getElementById('newUserLastName').value='';
     await openAccessRequests();
@@ -10563,10 +10575,10 @@ function filterRequests(filter){
         ${p.blocked  ? `<button class="unblock-btn" onclick="unblockUser('${p.id}')">🔓 Débloquer</button>` : ''}
         <select class="field" style="width:190px;font-size:.72rem;padding:3px 6px" onchange="updateUserRole('${p.id}',this.value)">
           <option value="referent" ${role==='referent'?'selected':''}>👤 Référent (inscrit/modifie)</option>
-          <option value="readonly" ${role==='readonly'?'selected':''}>👁️ Lecture seule (visuel)</option>
+          <option value="readonly" ${role==='readonly'?'selected':''}>👁️ RESPONSABLE — lecture seule</option>
           <option value="suivi" ${role==='suivi'?'selected':''}>📊 Référent + Suivi (lecture seule)</option>
-          <option value="accueil" ${role==='accueil'?'selected':''}>🖨️ Accueil (impressions + agenda + frise)</option>
-          ${(!S.isAdmin2||role==='admin2')?`<option value="admin2" ${role==='admin2'?'selected':''} ${S.isAdmin2?'disabled':''}>🛡️ Admin 2 (sans paramètres du planning)</option>`:''}
+          <option value="accueil" ${role==='accueil'?'selected':''}>🖨️ ACCUEIL — impressions + agenda + frise</option>
+          ${(!S.isAdmin2||role==='admin2')?`<option value="admin2" ${role==='admin2'?'selected':''} ${S.isAdmin2?'disabled':''}>🛡️ GESTION SITE — planning, impression, suivi (sans paramètres)</option>`:''}
         </select>
         <button class="btn btn-sm" style="font-size:.72rem" onclick="adminSendReset('${esc(p.email)}')">🔑 Lien de réinitialisation</button>
       </div>
@@ -10705,6 +10717,7 @@ async function refreshPendingBadge(){
 }
 
 function openAdminUsers(){
+  if(S.isAdmin2){ toast('Réservé au super-admin.','error'); return; }
   if(!S.isAdmin) return;
   const counts={}, names={}, sessions={};
   Object.keys(S.data).sort().forEach(dateK=>{
