@@ -5396,33 +5396,6 @@ function cfgRestoreFile(inp){
   r.onload=()=>{ let o=null; try{ o=JSON.parse(r.result); }catch(e){} inp.value=''; cfgRestore(o); };
   r.readAsText(f);
 }
-
-// Reconstruit les horaires personnalisés (customSlots) à partir des créneaux utilisés par les inscriptions existantes.
-async function cfgRebuildFromInscriptions(){
-  if(!S.isAdmin || S.isAdmin2) return;
-  try{ await load(); }catch(e){}
-  const defaults=new Set([...S.morningOrder,...S.afternoonOrder]);
-  const found={}; let nb=0;
-  Object.keys(S.data||{}).sort().forEach(k=>{
-    const labels=Object.keys(S.data[k]||{}).filter(l=>(S.data[k][l]||[]).length && pgParseSlot(l));
-    if(!labels.some(l=>!defaults.has(l))) return;      // ce jour n'utilise que les horaires standard
-    const ex=S.customSlots&&S.customSlots[k];
-    const all=new Set([...labels,...(ex?[...(ex.morning||[]),...(ex.afternoon||[])]:[])]);
-    const st=l=>pgParseSlot(l)[0];
-    const arr=[...all].filter(l=>pgParseSlot(l)).sort((a,b)=>st(a)-st(b));
-    found[k]={ morning:arr.filter(l=>st(l)<720), afternoon:arr.filter(l=>st(l)>=720) };
-    nb++;
-  });
-  if(!nb){ toast('Aucun jour avec des horaires non standard dans les inscriptions.','error'); return; }
-  const ex=Object.keys(found).slice(0,3).map(k=>fmtDMY(k)+' : '+[...found[k].morning,...found[k].afternoon].join(', ')).join('\n');
-  if(!confirm('Horaires retrouvés pour '+nb+' jour(s) :\n'+ex+(nb>3?'\n…':'')+'\n\nLes appliquer au planning ?')) return;
-  const prio = !S.priorityOn && confirm('Réactiver aussi la priorité des créneaux ?');
-  try{ cfgBackupPush(S._cfgRaw,'avant reconstruction'); }catch(e){}
-  S.customSlots=Object.assign({}, S.customSlots||{}, found);
-  if(prio) S.priorityOn=true;
-  await saveConfig(); render(); cfgBkClose();
-  toast('✅ Horaires reconstruits pour '+nb+' jour(s)','success');
-}
 function cfgBkClose(){ const o=document.getElementById('cfgBkOv'); if(o) o.remove(); }
 function cfgBkOpen(){
   cfgBkClose();
@@ -5438,7 +5411,6 @@ function cfgBkOpen(){
     <p style="font-size:.78rem;color:var(--text3);margin:0 0 12px">Sauvegardes automatiques gardées sur cet appareil (15 dernières). Vous pouvez aussi exporter / importer un fichier.</p>
     ${rows}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
       <button class="btn btn-sm" onclick="cfgExportNow()">⬇️ Exporter la config actuelle</button>
       <button class="btn btn-sm" onclick="document.getElementById('cfgBkFile').click()">⬆️ Importer un fichier…</button>
       <input type="file" id="cfgBkFile" accept=".json,application/json" style="display:none" onchange="cfgRestoreFile(this)">
