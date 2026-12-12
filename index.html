@@ -7805,6 +7805,7 @@ async function pgMoveSlotToDay(fromK, oldS, toK, newS){
   [S.data,S.kayakSlotConfig,S.dateCapacity,S.kayakCross].forEach(o=>{
     if(o && o[fromK] && o[fromK][oldS]!==undefined){ if(!o[toK]) o[toK]={}; o[toK][newS]=o[fromK][oldS]; delete o[fromK][oldS]; }
   });
+  histLog('slot-move',{ date:fromK, slot:oldS, activity:'kayak', details:{ to_date:toK, to:newS } });
 }
 function pgCloseSheet(){
   _pgSheet = null;
@@ -8101,6 +8102,7 @@ async function pgRenameKayakSlot(dateK, oldS, newS){
   if(i>=0){ if(np===period) cs[period][i]=newS; else { cs[period].splice(i,1); cs[np].push(newS); } }
   const mv = (obj)=>{ if(obj && obj[dateK] && obj[dateK][oldS]!==undefined){ obj[dateK][newS]=obj[dateK][oldS]; delete obj[dateK][oldS]; } };
   mv(S.data); mv(S.kayakSlotConfig); mv(S.dateCapacity); mv(S.kayakCross);
+  histLog('slot-move',{ date:dateK, slot:oldS, activity:'kayak', details:{ to_date:dateK, to:newS } });
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -8552,7 +8554,8 @@ function histActionInfo(h){
     'undo-unregister': {t:L('↩ Correction (inscription rétablie)','↩ Correction (registration restored)'), c:'#475569', bg:'#e2e8f0'},
     'day-block':       {t:L('🚫 Journée bloquée','🚫 Day blocked'),               c:'#92400e', bg:'#fef3c7'},
     'day-reopen':      {t:L('🔓 Journée rouverte','🔓 Day reopened'),             c:'#92400e', bg:'#fef3c7'},
-    'slot-config':     {t:L('🛠 Séance modifiée','🛠 Session edited'),            c:'#3730a3', bg:'#e0e7ff'}
+    'slot-config':     {t:L('🛠 Séance modifiée','🛠 Session edited'),            c:'#3730a3', bg:'#e0e7ff'},
+    'slot-move':       {t:L('↔ Séance déplacée / horaire modifié','↔ Session moved / time changed'), c:'#3730a3', bg:'#e0e7ff'}
   };
   return m[h.action]||{t:h.action,c:'#475569',bg:'#e2e8f0'};
 }
@@ -8560,7 +8563,7 @@ function histFilterOk(h){
   const f=HIST.f;
   if(f==='reg' && !['register','unregister'].includes(h.action)) return false;
   if(f==='undo' && !h.action.startsWith('undo')) return false;
-  if(f==='admin' && !['day-block','day-reopen','slot-config'].includes(h.action)) return false;
+  if(f==='admin' && !['day-block','day-reopen','slot-config','slot-move'].includes(h.action)) return false;
   const q=(HIST.q||'').trim().toLowerCase();
   if(q){
     const hay=[h.user_name,(h.names||[]).join(' '),h.date,h.slot,histActionInfo(h).t,(h.details&&h.details.referent)||''].join(' ').toLowerCase();
@@ -8589,6 +8592,7 @@ function histRender(){
       <button class="btn btn-sm" onclick="histOpen()">↻ ${esc(L('Actualiser','Refresh'))}</button>
       <button class="btn btn-sm" style="background:#16a34a;color:#fff" title="Rétablit toutes les désinscriptions affichées (utilise la recherche / le filtre pour limiter)" onclick="histUndoAll()">↩ ${esc(L('Tout rétablir (désinscriptions affichées)','Restore all shown cancellations'))}</button>
       <button class="btn btn-sm" style="background:#4f46e5;color:#fff" title="Réapplique les blocages, étiquettes (CRRCK/CLUB…) et créneaux exclusifs enregistrés dans l'historique" onclick="histReplaySlotConfig()">🛠 ${esc(L('Rétablir les paramètres des séances','Restore session settings'))}</button>
+      ${canPlanSettings()?`<button class="btn btn-sm" style="background:#b45309;color:#fff" title="Relit tout le journal depuis le début, étape par étape, jusqu'à une date" onclick="histRpOpen()">⏪ ${esc(L("Rejouer jusqu'à une date…","Replay up to a date…"))}</button>`:''}
     </div><div id="histList"></div>`;
   el.innerHTML=h; histRenderList();
 }
@@ -8603,7 +8607,7 @@ function histRenderList(){
     const names=(h.names||[]); const shown=names.slice(0,6).join(', ')+(names.length>6?` +${names.length-6}`:'');
     const where=[h.activity==='muscu'?'🏋️':'🚣', fmtD(h.date), h.slot||''].filter(Boolean).join(' ');
     const ctx=d.ctx?` <small style="color:var(--text3)">(${esc({move:L('déplacement','move'),frise:L('suppression groupe frise','schedule group deleted'),'clear-own':L('historique effacé','history cleared')}[d.ctx]||d.ctx)})</small>`:'';
-    const extra=h.action==='day-block'?` — ${esc(d.reason||'')}`:(h.action==='slot-config'?` — ${esc(Object.entries(d).map(([k,v])=>k+': '+v).join(', '))}`:'');
+    const extra=h.action==='day-block'?` — ${esc(d.reason||'')}`:(h.action==='slot-config'?` — ${esc(Object.entries(d).map(([k,v])=>k+': '+v).join(', '))}`:(h.action==='slot-move'?` → ${esc((d.to_date&&d.to_date!==h.date?d.to_date+' ':'')+(d.to||''))}`:''));
     let btns=`${h.date?`<button class="btn btn-sm" onclick="histGo('${h.date}','${h.activity||'kayak'}')">📍 ${esc(L('Voir','View'))}</button>`:''}`;
     if(ai.undo && !h.undone && d.rows && d.rows.length)
       btns+=` <button class="btn btn-sm" style="background:${h.action==='register'?'#fee2e2':'#dcfce7'};border-color:${h.action==='register'?'#fca5a5':'#86efac'}" onclick="histUndo('${h.id}')">↩ ${esc(h.action==='register'?L('Retirer ces inscriptions','Remove these registrations'):L('Rétablir','Restore'))}</button>`;
@@ -8716,6 +8720,221 @@ async function histUndo(id){
   await load(); render();
   await histLoad(); histRender();
   toast(L(`↩ Correction faite (${n})`,`↩ Fixed (${n})`),'success');
+}
+
+// ══════════════════════════════════════════════════════════════
+// REJEU DE L'HISTORIQUE : reconstitue l'état à une date donnée, entrée par entrée, depuis le début du journal
+// ══════════════════════════════════════════════════════════════
+function histRKey(r){ return (r.activity||'kayak')+'|'+r.date+'|'+r.creneau+'|'+(r.nom||'').trim().toLowerCase(); }
+// Fonction pure : rejoue les entrées (triées par date) jusqu'à cutoffMs. Chaque annulation (« corrigé par … ») est rejouée à sa propre date.
+function histReplayCompute(logs, cutoffMs){
+  const ev=[];
+  logs.forEach((h,i)=>{
+    const t=Date.parse(h.created_at); if(!(t<=cutoffMs)) return;
+    ev.push({t,i,h,k:0});
+    if(h.undone && h.undone_at){ const u=Date.parse(h.undone_at); if(u<=cutoffMs) ev.push({t:u,i,h,k:1}); }
+  });
+  ev.sort((a,b)=>a.t-b.t||a.k-b.k||a.i-b.i);
+  const rows=new Map(), full={}, cfg={}, closed={}, steps=[];
+  const logRows=h=>{
+    const d=h.details||{};
+    if(Array.isArray(d.rows)&&d.rows.length) return d.rows.map(r=>({...r,activity:r.activity||h.activity||'kayak'}));
+    if(h.date&&h.slot&&Array.isArray(h.names)) return h.names.map(n=>({nom:n,date:h.date,creneau:h.slot,activity:h.activity||'kayak'}));
+    return [];
+  };
+  ev.forEach(e=>{
+    const h=e.h, d=h.details||{}, a=h.action; let msg='';
+    if(a==='register'||a==='unregister'){
+      const rs=logRows(h).filter(r=>r.date&&r.creneau&&r.nom);
+      const adding=(a==='register')===(e.k===0);
+      rs.forEach(r=>{
+        const key=histRKey(r);
+        if(a==='unregister' && e.k===0) full[key]={...r};
+        if(adding){ const prev=rows.get(key); rows.set(key,{...(prev||{}),...r,_actor:h.user_id||null,_referent:d.referent||null}); }
+        else rows.delete(key);
+      });
+      msg=(adding?'+':'−')+rs.length+' inscription(s)';
+    } else if(e.k===0 && a==='slot-config' && h.date && h.slot){
+      const act=h.activity==='muscu'?'muscu':'kayak', key=act+'|'+h.date+'|'+h.slot;
+      const st=cfg[key]||(cfg[key]={act,k:h.date,s:h.slot});
+      if('bloqué' in d) st.blocked=!!d['bloqué'];
+      if('étiquette' in d) st.label=(d['étiquette']==='—')?'':d['étiquette'];
+      if('exclusif' in d) st.exclusive=!!d['exclusif'];
+      if('exclusive' in d) st.exclusive=!!d['exclusive'];
+      msg='paramètres de séance';
+    } else if(e.k===0 && a==='day-block' && h.date){ closed[h.date]={closed:true,reason:d.reason||''}; msg='journée bloquée'; }
+    else if(e.k===0 && a==='day-reopen' && h.date){ closed[h.date]={closed:false}; msg='journée rouverte'; }
+    else if(e.k===0 && a==='slot-move' && h.date && h.slot && d.to){
+      const toD=d.to_date||h.date;
+      [...rows.entries()].forEach(([k,r])=>{
+        if((r.activity||'kayak')==='kayak' && r.date===h.date && r.creneau===h.slot){
+          rows.delete(k); const n={...r,date:toD,creneau:d.to}; rows.set(histRKey(n),n);
+        }
+      });
+      const ok='kayak|'+h.date+'|'+h.slot; if(cfg[ok]){ const n=cfg[ok]; delete cfg[ok]; n.k=toD; n.s=d.to; cfg['kayak|'+toD+'|'+d.to]=n; }
+      msg='séance déplacée → '+toD+' '+d.to;
+    } else return;
+    steps.push({t:e.t,who:h.user_name||'?',action:a+(e.k?' (annulé)':''),date:h.date||null,slot:h.slot||null,msg});
+  });
+  return { rows:[...rows.values()], full, cfg:Object.values(cfg), closed, steps };
+}
+// Fonction pure : compare les inscriptions reconstituées avec celles qui existent aujourd'hui.
+// « déplacée » = même personne, même jour, mais un autre créneau aujourd'hui (séance déplacée / renommée dans l'agenda).
+function histDiffRows(rep, cur){
+  const g=arr=>{ const m=new Map(); arr.forEach(r=>{ const k=(r.activity||'kayak')+'|'+r.date+'|'+(r.nom||'').trim().toLowerCase(); if(!m.has(k)) m.set(k,[]); m.get(k).push(r); }); return m; };
+  const R=g(rep), C=g(cur), missing=[], moved=[], extra=[]; let same=0;
+  new Set([...R.keys(),...C.keys()]).forEach(k=>{
+    const rs=(R.get(k)||[]).slice(), cs=(C.get(k)||[]).slice();
+    for(let i=rs.length-1;i>=0;i--){ const j=cs.findIndex(c=>c.creneau===rs[i].creneau); if(j>=0){ rs.splice(i,1); cs.splice(j,1); same++; } }
+    while(rs.length&&cs.length) moved.push({from:rs.shift(),to:cs.shift()});
+    rs.forEach(r=>missing.push(r)); cs.forEach(c=>extra.push(c));
+  });
+  missing.sort((a,b)=>(a.date+a.creneau).localeCompare(b.date+b.creneau));
+  return { same, missing, moved, extra };
+}
+
+var HIST_RP = { cutoff:'2026-12-08', res:null, busy:false };
+function histRpClose(){ const o=document.getElementById('histRpOv'); if(o) o.remove(); }
+function histRpOpen(){
+  if(!canPlanSettings()) return;
+  histRpClose();
+  const o=document.createElement('div'); o.id='histRpOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:14px';
+  o.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:12px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><h3 style="margin:0;flex:1">⏪ Rejouer l'historique depuis le début</h3><button class="btn btn-sm" onclick="histRpClose()">✕</button></div>
+    <p style="font-size:.8rem;color:var(--text3);margin:0 0 10px">Relit tout le journal, entrée par entrée dans l'ordre chronologique (inscriptions, désinscriptions, corrections, blocages, paramètres des séances, déplacements), jusqu'à la date choisie incluse. <b>Rien n'est modifié avant que tu valides</b> : tu vois d'abord ce qui diffère d'aujourd'hui.</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <label style="font-size:.85rem;font-weight:700">Jusqu'au</label>
+      <input type="date" id="histRpDate" class="field" value="${esc(HIST_RP.cutoff)}" style="width:auto">
+      <button class="btn btn-primary" id="histRpGo" onclick="histRpRun()">▶ Rejouer et comparer</button>
+    </div>
+    <div id="histRpOut"></div></div>`;
+  document.body.appendChild(o);
+  if(HIST_RP.res) histRpShow();
+}
+async function histFetchAll(cutoffISO, onProgress){
+  const PAGE=1000; let all=[];
+  for(let from=0;;from+=PAGE){
+    const { data, error } = await sb.from('activity_log').select('*').lte('created_at',cutoffISO)
+      .order('created_at',{ascending:true}).order('id',{ascending:true}).range(from,from+PAGE-1);
+    if(error) throw error;
+    all=all.concat(data||[]); if(onProgress) onProgress(all.length);
+    if(!data||data.length<PAGE) break;
+  }
+  return all;
+}
+async function histRpRun(){
+  if(HIST_RP.busy) return;
+  const v=(document.getElementById('histRpDate')||{}).value; if(!v) return;
+  HIST_RP.cutoff=v; HIST_RP.busy=true;
+  const out=document.getElementById('histRpOut'), btn=document.getElementById('histRpGo'); if(btn) btn.disabled=true;
+  const say=t=>{ if(out) out.innerHTML=`<p style="font-size:.85rem;color:var(--text3)">${esc(t)}</p>`; };
+  try{
+    const [y,m,d]=v.split('-').map(Number), cut=new Date(y,m-1,d,23,59,59,999);
+    say('Lecture du journal…');
+    const logs=await histFetchAll(cut.toISOString(), n=>say('Lecture du journal… '+n+' entrées'));
+    say('Rejeu de '+logs.length+' entrées…');
+    const rp=histReplayCompute(logs, cut.getTime());
+    say('Comparaison avec les inscriptions actuelles…');
+    const { data:cur, error } = await fetchAllInscriptions(); if(error) throw error;
+    const diff=histDiffRows(rp.rows, cur||[]);
+    // paramètres de séances à rétablir
+    let cfgTodo=[], cfgSkip=0;
+    rp.cfg.forEach(x=>{
+      const exists = x.act==='muscu' ? (S.muscuSlots||[]).includes(x.s) : allSlots(x.k).includes(x.s);
+      if(!exists){ cfgSkip++; return; }
+      const c=((x.act==='muscu'?S.muscuSlotConfig:S.kayakSlotConfig)||{})[x.k]; const cc=(c&&c[x.s])||{};
+      if((x.blocked!==undefined && !!cc.blocked!==x.blocked) || (x.label!==undefined && (cc.label||'')!==x.label) || (x.exclusive!==undefined && !!cc.exclusive!==x.exclusive)) cfgTodo.push(x);
+    });
+    // journées bloquées / rouvertes
+    const dayTodo=[];
+    Object.entries(rp.closed).forEach(([k,c])=>{ const now=S.customClosed&&S.customClosed[k]===true; if(c.closed!==now) dayTodo.push({k,...c}); });
+    HIST_RP.res={ logs:logs.length, first:logs.length?logs[0].created_at:null, rp, diff, cfgTodo, cfgSkip, dayTodo, cutLabel:cut.toLocaleDateString(LOCALE()) };
+    histRpShow();
+  }catch(e){
+    if(out) out.innerHTML=`<p style="color:#b91c1c;font-size:.85rem">⚠️ ${esc(e.message||String(e))}</p>`;
+  }
+  HIST_RP.busy=false; if(btn) btn.disabled=false;
+}
+function histRpShow(){
+  const out=document.getElementById('histRpOut'), R=HIST_RP.res; if(!out||!R) return;
+  const D=R.diff, f=iso=>iso?new Date(iso).toLocaleDateString(LOCALE()):'—';
+  const fmtD=k=>fqParse(k).toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit'});
+  const card=(t,body)=>`<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px"><b style="font-size:.88rem">${t}</b><div style="font-size:.8rem;margin-top:4px;line-height:1.5">${body}</div></div>`;
+  const lst=arr=>arr.slice(0,200).map(r=>`${esc(fmtD(r.date))} ${esc(r.creneau)} — ${esc(r.nom)}${(r.activity==='muscu')?' 🏋️':''}`).join('<br>')+(arr.length>200?`<br>… +${arr.length-200}`:'');
+  const btn=(label,fn,n)=>n?`<button class="btn btn-sm btn-primary" style="margin-top:6px" onclick="${fn}">${label}</button>`:'';
+  const early = R.first && R.first > '2026-09-01' ? `<div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:.78rem;margin-bottom:10px">⚠️ Le journal ne commence que le <b>${esc(f(R.first))}</b> : les inscriptions faites avant n'y figurent pas. Elles ne sont jamais supprimées par cet outil.</div>` : '';
+  const bk=cfgBackups().filter(b=>Date.parse(b.t)<=new Date(HIST_RP.cutoff+'T23:59:59').getTime()).length;
+  out.innerHTML = early + `
+    <p style="font-size:.8rem;color:var(--text3);margin:0 0 8px">${R.logs} entrées lues (du ${esc(f(R.first))} au ${esc(R.cutLabel)}) · ${R.rp.steps.length} étapes rejouées · ${R.rp.rows.length} inscriptions reconstituées au ${esc(R.cutLabel)}.</p>
+    ${card('📋 Inscriptions',`Identiques à aujourd'hui : <b>${D.same}</b> · séances déplacées depuis : <b>${D.moved.length}</b> · en plus aujourd'hui (faites après le ${esc(R.cutLabel)} ou hors journal) : <b>${D.extra.length}</b><br>
+      <b style="color:${D.missing.length?'#b91c1c':'#15803d'}">Manquantes aujourd'hui : ${D.missing.length}</b>
+      ${D.missing.length?`<details style="margin-top:4px"><summary style="cursor:pointer">Voir la liste</summary><div style="max-height:200px;overflow:auto;margin-top:4px">${lst(D.missing)}</div></details>`:''}
+      ${btn('↩ Rétablir les '+D.missing.length+' inscriptions manquantes (et leurs horaires)','histApplyMissing()',D.missing.length)}`)}
+    ${card('🛠 Paramètres des séances (blocage, étiquette CRRCK/CLUB, exclusif)',`${R.cfgTodo.length} séance(s) à remettre comme au ${esc(R.cutLabel)}${R.cfgSkip?` · ${R.cfgSkip} ignorée(s) : horaire qui n'existe plus`:''}.${btn('🛠 Rétablir ces paramètres','histApplyCfg()',R.cfgTodo.length)}`)}
+    ${card('🚫 Journées bloquées / rouvertes',`${R.dayTodo.length} journée(s) à remettre comme au ${esc(R.cutLabel)}${R.dayTodo.length?'<br>'+R.dayTodo.slice(0,30).map(x=>esc(fmtD(x.k))+' → '+(x.closed?'bloquée'+(x.reason?' ('+esc(x.reason)+')':''):'rouverte')).join('<br>'):''}.${btn('🚫 Rétablir ces journées','histApplyDays()',R.dayTodo.length)}`)}
+    ${card('🕐 Horaires des séances',`Le journal d'avant cette version n'enregistre pas la création ni le déplacement des horaires. Les horaires manquants sont donc retrouvés <b>à partir des inscriptions rétablies</b> (bouton ci-dessus). Les déplacements faits à partir de maintenant sont journalisés et seront rejoués. ${bk?`<br>${bk} sauvegarde(s) complète(s) du planning sur cet appareil avant cette date : <button class="btn btn-sm" onclick="cfgBkOpen()">💾 Voir les sauvegardes</button>`:''}`)}
+    <details style="margin-bottom:10px"><summary style="cursor:pointer;font-size:.82rem;font-weight:700">Journal du rejeu (${R.rp.steps.length} étapes)</summary>
+      <div style="max-height:260px;overflow:auto;font-size:.74rem;margin-top:6px;line-height:1.45">${R.rp.steps.slice(-400).map(s=>`${esc(new Date(s.t).toLocaleString(LOCALE(),{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))} · ${esc(s.who)} · ${esc(s.action)}${s.date?' · '+esc(s.date):''}${s.slot?' '+esc(s.slot):''} · ${esc(s.msg)}`).join('<br>')}${R.rp.steps.length>400?`<br>… (les ${R.rp.steps.length-400} premières étapes ne sont pas affichées)`:''}</div></details>
+    <button class="btn btn-sm" onclick="histRpExport()">⬇️ Exporter l'état reconstitué (JSON)</button>`;
+}
+function histRpExport(){
+  const R=HIST_RP.res; if(!R) return;
+  cfgDownload({ cutoff:HIST_RP.cutoff, inscriptions:R.rp.rows, parametres_seances:R.rp.cfg, journees:R.rp.closed, manquantes:R.diff.missing }, 'historique_rejoue_'+HIST_RP.cutoff+'.json');
+}
+async function histApplyMissing(){
+  const R=HIST_RP.res; if(!R||!canPlanSettings()) return;
+  const miss=R.diff.missing; if(!miss.length) return;
+  if(!confirm('Rétablir '+miss.length+' inscription(s) qui existaient au '+R.cutLabel+' et ont disparu ?\n(Les horaires manquants seront recréés. Rien n\'est supprimé.)')) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant rejeu historique'); }catch(e){}
+  let nSlots=0;
+  miss.forEach(r=>{
+    if((r.activity||'kayak')!=='kayak' || !pgParseSlot(r.creneau) || allSlots(r.date).includes(r.creneau)) return;
+    const cs=ensureKayakCustomSlots(r.date);
+    cs[slotStartMinutes(r.creneau)>=720?'afternoon':'morning'].push(r.creneau); nSlots++;
+  });
+  if(nSlots) await saveConfig();
+  const payload=miss.map(r=>{
+    const f=R.rp.full[histRKey(r)];
+    if(f){ const c={...f}; ['id','created_at','_actor','_referent'].forEach(x=>delete c[x]); return c; }
+    return { date:r.date, creneau:r.creneau, nom:r.nom, role:r.role||'Athlète', activity:r.activity||'kayak', user_id:r._actor||null, referent_name:r._referent||null };
+  });
+  let n=0;
+  try{
+    for(let i=0;i<payload.length;i+=100){ const d=await sbInsertMany(payload.slice(i,i+100)); n+=(d||[]).length; }
+  }catch(e){ toast('⚠️ '+(e.message||e),'error'); }
+  await load(); render();
+  toast('↩ '+n+' inscription(s) rétablie(s)'+(nSlots?' · '+nSlots+' horaire(s) recréé(s)':''),'success');
+  histRpRun();
+}
+async function histApplyCfg(){
+  const R=HIST_RP.res; if(!R||!canPlanSettings()||!R.cfgTodo.length) return;
+  if(!confirm('Remettre les paramètres de '+R.cfgTodo.length+' séance(s) comme au '+R.cutLabel+' ?')) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant rejeu historique'); }catch(e){}
+  R.cfgTodo.forEach(x=>{
+    const c = x.act==='muscu' ? getMuscuSlotCfg(x.k,x.s) : getKayakSlotCfg(x.k,x.s);
+    if(x.blocked!==undefined) c.blocked=x.blocked;
+    if(x.label!==undefined) c.label=x.label;
+    if(x.exclusive!==undefined){ if(x.exclusive) c.exclusive=true; else delete c.exclusive; }
+  });
+  await saveConfig(); render();
+  toast('✅ Paramètres rétablis pour '+R.cfgTodo.length+' séance(s)','success');
+  histRpRun();
+}
+async function histApplyDays(){
+  const R=HIST_RP.res; if(!R||!canPlanSettings()||!R.dayTodo.length) return;
+  if(!confirm('Remettre '+R.dayTodo.length+' journée(s) comme au '+R.cutLabel+' ?')) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant rejeu historique'); }catch(e){}
+  S.closedReason=S.closedReason||{};
+  R.dayTodo.forEach(x=>{
+    if(x.closed){
+      S.customClosed[x.k]=true;
+      const r=x.reason||''; S.closedReason[x.k]= /ompétition|ompetition/.test(r) ? {type:'competition',text:''} : /férié|holiday/i.test(r) ? {type:'holiday',text:''} : {type:'other',text:r==='—'?'':r};
+    } else { delete S.customClosed[x.k]; delete S.closedReason[x.k]; if(isClosed(parseDate(x.k))) S.customClosed[x.k]=false; }
+  });
+  await saveConfig(); render();
+  toast('✅ '+R.dayTodo.length+' journée(s) rétablie(s)','success');
+  histRpRun();
 }
 
 // ── Inscrits ──
