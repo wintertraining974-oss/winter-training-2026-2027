@@ -299,6 +299,10 @@ select.field { min-width: 110px; cursor: pointer; }
   .slots-body { padding: 12px; }
 }
 /* ── Pending / Blocked screens ─────────────────────────────── */
+.maint-card { max-width: 1040px; width: 100%; background: #fff7ed; border: 2px solid #f97316; border-radius: var(--radius); padding: 16px 20px; box-shadow: var(--shadow); color: #7c2d12; text-align: left; }
+.maint-card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.maint-card p { margin: 0 0 6px; font-size: .88rem; line-height: 1.55; }
+.maint-card .maint-en { border-top: 1px dashed #fdba74; padding-top: 8px; margin-top: 8px; }
 .status-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .status-box { background: var(--white); border-radius: var(--radius); padding: 32px; max-width: 420px; width: 100%; box-shadow: var(--shadow); text-align: center; }
 .status-icon { font-size: 3rem; margin-bottom: 12px; }
@@ -642,6 +646,11 @@ header .user-pill { color: #fff; }
 
 <!-- Écran de connexion / inscription -->
 <div class="auth-screen" id="authScreen">
+  <div class="maint-card" id="maintBanner" style="display:none">
+    <h3>🛠 Problème technique — Technical issue</h3>
+    <p>Suite à un problème technique, le planning est en cours de vérification et de restauration. <b>L'accès à l'application est temporairement suspendu.</b> Nous vous préviendrons dès la réouverture. Pensez à vérifier vos inscriptions à ce moment-là. Merci de votre compréhension.</p>
+    <p class="maint-en">Following a technical issue, the planning is being checked and restored. <b>Access to the application is temporarily suspended.</b> We will let you know as soon as it reopens. Please re-check your registrations then. Thank you for your understanding.</p>
+  </div>
   <div class="auth-wrap">
   <div class="sevi-hero" id="seviHero">
     <div class="sevi-hero-photo" role="img" aria-label="Kayakiste en eaux vives"><span class="sevi-credit">© SEVI · Photo : SEVI</span></div>
@@ -841,6 +850,17 @@ header .user-pill { color: #fff; }
     The administrator will review your request and send you a confirmation email once your access is activated.</p>
     <p style="margin-top:12px;font-size:.78rem">A question? Contact us directly.</p>
     <button class="btn" style="margin-top:16px;width:100%" onclick="logout()">Log out</button>
+  </div>
+</div>
+
+<!-- Écran maintenance (tous sauf super-admin) -->
+<div class="status-screen" id="maintScreen" style="display:none">
+  <div class="status-box" style="max-width:560px;text-align:left;background:#fff7ed;border:2px solid #f97316;color:#7c2d12">
+    <div class="status-icon" style="text-align:center">🛠</div>
+    <h2 style="text-align:center">Problème technique — Technical issue</h2>
+    <p style="color:#7c2d12">Suite à un problème technique, le planning est en cours de vérification et de restauration. <b>L'accès à l'application est temporairement suspendu.</b> Nous vous préviendrons dès la réouverture. Pensez à vérifier vos inscriptions à ce moment-là. Merci de votre compréhension.</p>
+    <p style="color:#7c2d12;border-top:1px dashed #fdba74;padding-top:8px;margin-top:8px">Following a technical issue, the planning is being checked and restored. <b>Access to the application is temporarily suspended.</b> We will let you know as soon as it reopens. Please re-check your registrations then. Thank you for your understanding.</p>
+    <button class="btn" style="margin-top:14px;width:100%" onclick="logout()">Se déconnecter / Log out</button>
   </div>
 </div>
 
@@ -4986,6 +5006,11 @@ function userStartDate(){
   return d;
 }
 
+// ── MODE MAINTENANCE ─────────────────────────────────────────────────────────────
+// true  : message « problème technique » sur la page de connexion + accès fermé à tous sauf au super-admin.
+// false : fonctionnement normal. (Pour rouvrir l'appli, remplacer true par false puis republier le fichier.)
+var MAINTENANCE_MODE = true;
+(function(){ const f=()=>{ const b=document.getElementById('maintBanner'); if(b) b.style.display=MAINTENANCE_MODE?'':'none'; }; if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
 let S = {
   page:'quickreg',
   athletes:[], teams:[], myTeam:null, teamManagers:[],
@@ -5199,10 +5224,25 @@ async function onAuthed(session){
   S.isSuivi = !S.isAdmin && !!(profile && (profile.role === 'suivi' || profile.role === 'readonly'));
 
   // Masquer tous les écrans
-  ['authScreen','pendingScreen','blockedScreen'].forEach(id=>{
+  ['authScreen','pendingScreen','blockedScreen','maintScreen'].forEach(id=>{
     document.getElementById(id).style.display='none';
   });
 
+  // Mode maintenance : seul le super-admin (profil réel is_admin) peut entrer
+  if(MAINTENANCE_MODE){
+    const realSuper = !!(S.profile && S.profile.is_admin);
+    if(!realSuper){
+      ['appHeader','appBody'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.getElementById('maintScreen').style.display='flex';
+      return;
+    }
+    if(!document.getElementById('maintAdminTag')){
+      const tg=document.createElement('div'); tg.id='maintAdminTag';
+      tg.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99999;background:#f97316;color:#fff;font-size:.72rem;font-weight:700;padding:5px 10px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.3)';
+      tg.textContent='🛠 Mode maintenance actif — seuls les administrateurs ont accès';
+      document.body.appendChild(tg);
+    }
+  }
   // Compte bloqué
   if(profile?.blocked && !S.isAdmin){
     document.getElementById('blockedScreen').style.display='flex';
