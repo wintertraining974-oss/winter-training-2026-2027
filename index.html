@@ -1015,6 +1015,7 @@ header .user-pill { color: #fff; }
     <div class="toggle-row">
       <div class="toggle-wrap" id="priorityToggle" onclick="togglePriority()"></div>
       <span id="aPrioLabel">Activer la priorité des créneaux / Enable slot priority</span>
+      <button class="btn btn-sm" style="margin-left:auto" onclick="cfgBkOpen()">💾 Sauvegardes du planning</button>
     </div>
     <div class="admin-grid">
       <div class="admin-card">
@@ -4985,7 +4986,7 @@ let S = {
   page:'quickreg',
   athletes:[], teams:[], myTeam:null, teamManagers:[],
   view:'week', currentDate:todayClamped(), selectedDate:null,
-  isAdmin:false, isAdmin2:false, isAccueil:false, isReadonly:false, isSuivi:false, priorityOn:false,   // par défaut : tous les créneaux ouverts, l'admin bloque/ouvre à la main (priorité en option)
+  isAdmin:false, isAdmin2:false, isAccueil:false, isReadonly:false, isSuivi:false, priorityOn:true,   // par défaut : priorité des créneaux active (l'admin peut la désactiver dans le panneau admin)
   priorityDays:{},  // { "2026-07-06": true } → priorité active ce jour uniquement
   morningOrder:['7h-8h','8h-9h','9h-10h','10h-11h','11h-12h'],
   afternoonOrder:['12h-13h','13h-14h','14h-15h','15h-16h','16h-17h'],
@@ -5325,6 +5326,9 @@ async function load() {
 
 async function saveConfig() {
   if(!S.isAdmin || S.isAdmin2) return;
+  // Garde-fou : si la config enregistrée n'a pas pu être lue, on n'écrase JAMAIS la base avec les valeurs par défaut.
+  if(!S._cfgLoaded){ toast('⚠️ Configuration non chargée : enregistrement bloqué pour ne rien écraser. Recharge la page.','error'); return; }
+  try{ cfgBackupPush(S._cfgRaw,'avant modification'); }catch(e){}
   const cfg = {
     closedDow:      S.closedDow,
     customClosed:   S.customClosed,
@@ -5347,13 +5351,109 @@ async function saveConfig() {
   };
   const { error } = await sb.from('config').upsert({ key:'admin', value:cfg });
   if(error){ console.error('saveConfig error', error); toast('Erreur sauvegarde config','error'); return; }
+  S._cfgRaw = JSON.parse(JSON.stringify(cfg));
   showSyncDot(true);
+}
+
+
+// ── Sauvegardes de la configuration (planning paramétré) ─────────────────────────
+var CFG_BK_KEY='wt_cfg_backups_v1';
+function cfgBackups(){ try{ return JSON.parse(localStorage.getItem(CFG_BK_KEY)||'[]')||[]; }catch(e){ return []; } }
+function cfgBackupPush(cfg,why){
+  if(!cfg) return;
+  const txt=JSON.stringify(cfg), list=cfgBackups();
+  if(list.length && JSON.stringify(list[0].cfg)===txt) return;
+  list.unshift({ t:new Date().toISOString(), why:why||'', cfg });
+  try{ localStorage.setItem(CFG_BK_KEY, JSON.stringify(list.slice(0,15))); }catch(e){}
+}
+function cfgBkSummary(c){
+  const n=o=>o?Object.keys(o).length:0;
+  return n(c.customSlots)+' jours personnalisés · '+n(c.kayakSlotConfig)+' jours paramétrés · '+n(c.dateCapacity)+' capacités';
+}
+function cfgDownload(cfg,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(cfg,null,2)],{type:'application/json'}));
+  a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
+}
+function cfgExportNow(){
+  if(!S._cfgRaw){ toast('Aucune configuration enregistrée à exporter.','error'); return; }
+  cfgDownload(S._cfgRaw,'config_planning_'+new Date().toISOString().slice(0,10)+'.json');
+}
+async function cfgRestore(cfg){
+  if(!S.isAdmin || S.isAdmin2) return;
+  if(!cfg || typeof cfg!=='object'){ toast('Fichier de configuration invalide.','error'); return; }
+  if(!confirm('Remplacer la configuration actuelle par cette sauvegarde ?\n('+cfgBkSummary(cfg)+')')) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant restauration'); }catch(e){}
+  const { error } = await sb.from('config').upsert({ key:'admin', value:cfg });
+  if(error){ toast('Erreur de restauration : '+error.message,'error'); return; }
+  S._cfgLoaded=true; await loadConfig(); render(); cfgBkClose();
+  toast('✅ Configuration restaurée','success');
+}
+function cfgRestoreIdx(i){ const b=cfgBackups()[i]; if(b) cfgRestore(b.cfg); }
+function cfgRestoreFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ let o=null; try{ o=JSON.parse(r.result); }catch(e){} inp.value=''; cfgRestore(o); };
+  r.readAsText(f);
+}
+
+// Reconstruit les horaires personnalisés (customSlots) à partir des créneaux utilisés par les inscriptions existantes.
+async function cfgRebuildFromInscriptions(){
+  if(!S.isAdmin || S.isAdmin2) return;
+  try{ await load(); }catch(e){}
+  const defaults=new Set([...S.morningOrder,...S.afternoonOrder]);
+  const found={}; let nb=0;
+  Object.keys(S.data||{}).sort().forEach(k=>{
+    const labels=Object.keys(S.data[k]||{}).filter(l=>(S.data[k][l]||[]).length && pgParseSlot(l));
+    if(!labels.some(l=>!defaults.has(l))) return;      // ce jour n'utilise que les horaires standard
+    const ex=S.customSlots&&S.customSlots[k];
+    const all=new Set([...labels,...(ex?[...(ex.morning||[]),...(ex.afternoon||[])]:[])]);
+    const st=l=>pgParseSlot(l)[0];
+    const arr=[...all].filter(l=>pgParseSlot(l)).sort((a,b)=>st(a)-st(b));
+    found[k]={ morning:arr.filter(l=>st(l)<720), afternoon:arr.filter(l=>st(l)>=720) };
+    nb++;
+  });
+  if(!nb){ toast('Aucun jour avec des horaires non standard dans les inscriptions.','error'); return; }
+  const ex=Object.keys(found).slice(0,3).map(k=>fmtDMY(k)+' : '+[...found[k].morning,...found[k].afternoon].join(', ')).join('\n');
+  if(!confirm('Horaires retrouvés pour '+nb+' jour(s) :\n'+ex+(nb>3?'\n…':'')+'\n\nLes appliquer au planning ?')) return;
+  const prio = !S.priorityOn && confirm('Réactiver aussi la priorité des créneaux ?');
+  try{ cfgBackupPush(S._cfgRaw,'avant reconstruction'); }catch(e){}
+  S.customSlots=Object.assign({}, S.customSlots||{}, found);
+  if(prio) S.priorityOn=true;
+  await saveConfig(); render(); cfgBkClose();
+  toast('✅ Horaires reconstruits pour '+nb+' jour(s)','success');
+}
+function cfgBkClose(){ const o=document.getElementById('cfgBkOv'); if(o) o.remove(); }
+function cfgBkOpen(){
+  cfgBkClose();
+  const list=cfgBackups();
+  const rows=list.length ? list.map((b,i)=>`<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px">
+      <div style="font-size:.8rem"><b>${esc(fmtDt(new Date(b.t)))} ${esc(new Date(b.t).toTimeString().slice(0,5))}</b> <span style="color:var(--text3)">(${esc(b.why)})</span><br><span style="color:var(--text3)">${esc(cfgBkSummary(b.cfg))}</span></div>
+      <button class="btn btn-sm" onclick="cfgRestoreIdx(${i})">Restaurer</button></div>`).join('')
+    : '<p style="font-size:.82rem;color:var(--text3)">Aucune sauvegarde sur cet appareil pour l\'instant. Elles se créent automatiquement à chaque ouverture et chaque modification.</p>';
+  const o=document.createElement('div'); o.id='cfgBkOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+  o.innerHTML=`<div style="background:var(--white);border-radius:12px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:18px">
+    <h3 style="margin:0 0 6px">💾 Sauvegardes du planning paramétré</h3>
+    <p style="font-size:.78rem;color:var(--text3);margin:0 0 12px">Sauvegardes automatiques gardées sur cet appareil (15 dernières). Vous pouvez aussi exporter / importer un fichier.</p>
+    ${rows}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
+      <button class="btn btn-sm" onclick="cfgExportNow()">⬇️ Exporter la config actuelle</button>
+      <button class="btn btn-sm" onclick="document.getElementById('cfgBkFile').click()">⬆️ Importer un fichier…</button>
+      <input type="file" id="cfgBkFile" accept=".json,application/json" style="display:none" onchange="cfgRestoreFile(this)">
+      <button class="btn btn-sm" style="margin-left:auto" onclick="cfgBkClose()">Fermer</button>
+    </div></div>`;
+  document.body.appendChild(o);
 }
 
 async function loadConfig() {
   const { data: rows, error } = await sb.from('config').select('value').eq('key','admin');
-  if(error || !rows || !rows.length) return;
+  if(error) return;
+  if(!rows || !rows.length){ S._cfgLoaded = true; S._cfgRaw = null; return; }   // première utilisation : rien à écraser
   const cfg = rows[0].value;
+  S._cfgLoaded = true; S._cfgRaw = cfg;
+  try{ cfgBackupPush(cfg,'chargement'); }catch(e){}
   if (cfg.closedDow      !== undefined) S.closedDow      = cfg.closedDow;
   if (cfg.customClosed   !== undefined) S.customClosed   = cfg.customClosed;
   if (cfg.closedReason   !== undefined) S.closedReason   = cfg.closedReason || {};
@@ -5361,8 +5461,8 @@ async function loadConfig() {
   if (cfg.capacity       !== undefined) S.capacity       = cfg.capacity;
   if (cfg.morningOrder   !== undefined) S.morningOrder   = cfg.morningOrder;
   if (cfg.afternoonOrder !== undefined) S.afternoonOrder = cfg.afternoonOrder;
-  // Ancienne config (avant le choix « tout ouvert ») : priorité désactivée une fois ; l'admin peut la réactiver.
-  if (cfg.priorityOn     !== undefined) S.priorityOn     = (cfg.priorityV2 ? cfg.priorityOn : false);
+  // La priorité suit exactement ce qui est enregistré (plus de remise à « tout ouvert » automatique).
+  if (cfg.priorityOn     !== undefined) S.priorityOn     = !!cfg.priorityOn;
   if (cfg.priorityDays   !== undefined) S.priorityDays   = cfg.priorityDays;
   if (cfg.customSlots    !== undefined) S.customSlots    = cfg.customSlots;
   if (cfg.kayakCross     !== undefined) S.kayakCross     = cfg.kayakCross;
