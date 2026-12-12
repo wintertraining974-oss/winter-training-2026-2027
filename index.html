@@ -565,6 +565,10 @@ header .user-pill { color: #fff; }
 
 /* ── Planning calendrier (heures à gauche) ── */
 .pc-scroll{ cursor:grab; user-select:none; -webkit-user-select:none; overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
+.ag-selected{ outline:3px solid #f59e0b !important; outline-offset:-3px; box-shadow:0 0 0 3px rgba(245,158,11,.35) !important; }
+.ag-selected::after{ content:'✓'; position:absolute; left:3px; bottom:2px; background:#f59e0b; color:#fff; border-radius:50%; width:16px; height:16px; font-size:.7rem; line-height:16px; text-align:center; font-weight:800; }
+.ag-del{ position:absolute; right:2px; bottom:2px; z-index:3; border:1px solid var(--border); background:var(--white); border-radius:4px; font-size:.7rem; line-height:1; padding:2px 4px; cursor:pointer; opacity:.85; }
+.ag-del:hover{ background:#fee2e2; opacity:1; }
 .pc-blk{ position:absolute; box-sizing:border-box; border-radius:8px; padding:3px 6px 3px 8px; overflow:hidden; cursor:pointer; font-size:.68rem; line-height:1.25; color:var(--text);
   background:var(--slot-open-bg); border-left:5px solid var(--slot-open); box-shadow:0 1px 2px rgba(0,0,0,.18); transition:filter .12s; user-select:none; }
 .pc-blk:hover{ filter:brightness(.96) saturate(1.1); z-index:3; }
@@ -7284,6 +7288,7 @@ function pgCalHtml(isKayak){
       else if(aths.length>=c) cls+=' pc-full';
       else if(pct>=0.6) cls+=' pc-mid';
       if(!S.isAdmin && pgIsSel(k,sl)) cls+=' pc-sel';
+      if(canDrag && AG.sel.has(k+'|'+sl)) cls+=' ag-selected';
       const top=(it.a-t0)/60*PH, h=Math.max(22,(it.b-it.a)/60*PH-2);
       const cntCls = blocked?'pg-count-block':pct>=1?'pg-count-full':pct>=0.6?'pg-count-mid':'pg-count-open';
       const cnt = blocked ? '🚫' : `${aths.length}/${c}`;
@@ -7316,6 +7321,7 @@ function pgCalHtml(isKayak){
       const geo = `left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;`;
       const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" style="${geo}cursor:grab;touch-action:none` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
       blocks += `<div class="${cls}${drag}" title="${esc(title)}">
+        ${canDrag?`<button type="button" class="ag-del pc-q" title="Supprimer cette séance" onclick="event.stopPropagation();kxDeleteSlotDays(['${k}'],'${esc(sl)}')">🗑</button>`:''}
         <div style="display:flex;justify-content:space-between;gap:4px;align-items:center"><span class="pc-time">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</span><span class="pg-count ${cntCls}" style="margin:0">${cnt}</span></div>
         ${h>=40?`<div class="pc-meta">${tags.join('')}</div>`:''}${h>=50?names:''}
       </div>`;
@@ -7325,7 +7331,7 @@ function pgCalHtml(isKayak){
   const unpHtml = unparsed.length ? `<div style="display:flex;border-bottom:1px solid ${line};background:rgba(245,158,11,.10)"><div style="width:46px;flex:none;font-size:.58rem;color:var(--text3);padding:3px 2px;text-align:center;line-height:1.1">sans<br>horaire</div><div style="flex:1;display:flex">${days.map((d,idx)=>{ const k=dk(d); return `<div style="flex:1;min-width:0;border-left:1px solid ${line};padding:2px;display:flex;flex-direction:column;gap:2px">${(unp[idx]||[]).map(sl=>{ const n=getSlot(k,sl,act).length, c=cap(sl,k,act); const bl=!!(isKayak?getKayakSlotCfg(k,sl):getMuscuSlotCfg(k,sl)).blocked; return `<div class="pc-blk" style="position:static;height:auto;padding:2px 5px" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} title="${esc(sl)}"><span class="pc-time">${esc(sl)}</span> <span class="pg-count ${bl?'pg-count-block':(n>=c?'pg-count-full':'pg-count-open')}" style="margin:0">${bl?'🚫':n+'/'+c}</span></div>`; }).join('')}</div>`; }).join('')}</div></div>` : '';
   const wl = `${fmtDt(days[0])} – ${fmtDt(days[6])}`;
   const hint = canDrag
-    ? 'Clique une séance pour la gérer · glisse-la pour changer son jour ou son horaire (pas de 15 min) · clique dans le vide pour ajouter une séance d\'1 h'
+    ? 'Clique une séance pour la gérer (Ctrl/⌘/Maj + clic = sélection multiple) · glisse-la pour changer son jour ou son horaire (pas de 15 min) · clique dans le vide pour ajouter une séance d\'1 h'
     : (S.isAdmin ? 'Clique sur une séance pour la gérer' : (_pgMulti.on ? 'Clique toutes les séances voulues puis « Inscrire ma team »' : 'Clique sur une séance pour y inscrire ta team'));
   return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0">
       <button class="btn btn-sm" onclick="pcShift(-1)">◀</button>
@@ -7334,6 +7340,7 @@ function pgCalHtml(isKayak){
       <span style="display:inline-flex;gap:3px;align-items:center;font-size:.72rem;color:var(--text3)">🔍
         ${[[64,'Compact'],[96,'Normal'],[140,'Grand']].map(([v,l])=>`<button class="btn btn-sm${(PC.zoom||96)===v?' btn-primary':''}" onclick="pcSetZoom(${v})">${l}</button>`).join('')}
       </span>
+      ${canDrag?`<span id="agSelBar" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">${agSelBarHtml()}</span>`:''}
       ${(S.isAccueil && !S.isAdmin)?'':`<span style="font-size:.74rem;color:var(--text3);flex:1;min-width:200px">${esc(hint)} · ↔ ${esc(L('glisse le calendrier pour changer de semaine','drag the calendar to change week'))}</span>`}
     </div>
     <div class="pc-scroll">
@@ -7541,7 +7548,7 @@ async function pgDeleteSlot(){
 //  Une bulle = une séance (hauteur proportionnelle à sa durée). On la déplace
 //  vers un autre jour et/ou une autre heure (pas de 30'), ses inscrits suivent.
 // ══════════════════════════════════════════════════════════════
-var AG = { week:null };
+var AG = { week:null, sel:new Set(), selMode:false };
 var AG_PH = 60; const AG_T0 = 420, AG_T1 = 1080;   // 60 px par heure, 7h → 18h
 function agOpen(){
   if(!canPlanSettings()) return;
@@ -7617,7 +7624,7 @@ function agRender(){
     </div>`;
 }
 function agDown(e){
-  if(e.target.closest('.pc-q')) return;
+  if(e.target.closest('.pc-q,.ag-del')) return;
   const blk=e.target.closest('.ag-blk'); if(!blk || e.button>0) return;
   const body=document.getElementById('agBody');
   const D={ blk, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null };
@@ -7643,10 +7650,76 @@ function agDown(e){
     try{ blk.releasePointerCapture(ev.pointerId); }catch(_){}
     if(D.ghost) D.ghost.remove();
     blk.style.opacity=''; blk.style.cursor='grab';
-    if(!D.moved){ _pgSheet={ dateK:D.k, slot:D.s, act:'kayak' }; pgRenderSheet(); return; }
+    if(!D.moved){
+      if(AG.selMode || ev.ctrlKey || ev.metaKey || ev.shiftKey){ agToggleSel(D.k,D.s); return; }
+      _pgSheet={ dateK:D.k, slot:D.s, act:'kayak' }; pgRenderSheet(); return; }
     if(D.tgt && ev.type==='pointerup') agMove(D.k, D.s, D.tgt.idx, D.tgt.st, D.dur);
   };
   blk.addEventListener('pointermove',move); blk.addEventListener('pointerup',up); blk.addEventListener('pointercancel',up);
+}
+
+// ── Sélection multiple de bulles (planning kayak, super-admin) ─────────────────────
+function agSelItems(){ return [...AG.sel].map(x=>{ const i=x.indexOf('|'); return { k:x.slice(0,i), s:x.slice(i+1) }; }); }
+function agSelBarHtml(){
+  const n=AG.sel.size;
+  let h=`<button class="btn btn-sm${AG.selMode?' btn-primary':''}" title="Mode sélection : un clic sur une séance la coche (sinon Ctrl/⌘/Maj + clic)" onclick="agSelModeToggle()">☑ Sélectionner</button>`;
+  if(n){
+    const all=agSelItems(), allBlocked=all.every(it=>getKayakSlotCfg(it.k,it.s).blocked);
+    h+=`<b style="font-size:.78rem">${n} séance${n>1?'s':''}</b>
+      <button class="btn btn-sm" style="background:#dc2626;color:#fff" onclick="agSelDelete()">🗑 Supprimer</button>
+      <button class="btn btn-sm" onclick="agSelTime()">⏰ Changer l'horaire</button>
+      <button class="btn btn-sm" onclick="agSelBlock()">${allBlocked?'🔓 Débloquer':'🚫 Bloquer'}</button>
+      <button class="btn btn-sm" onclick="agSelClear()">✕ Tout désélectionner</button>`;
+  }
+  return h;
+}
+function agSelBarRefresh(){ const el=document.getElementById('agSelBar'); if(el) el.innerHTML=agSelBarHtml(); }
+function agSelModeToggle(){ AG.selMode=!AG.selMode; agSelBarRefresh(); }
+function agSelMark(){ document.querySelectorAll('.ag-blk').forEach(b=>b.classList.toggle('ag-selected', AG.sel.has(b.dataset.k+'|'+b.dataset.s))); }
+function agToggleSel(k,s){ const key=k+'|'+s; if(AG.sel.has(key)) AG.sel.delete(key); else AG.sel.add(key); agSelMark(); agSelBarRefresh(); }
+function agSelClear(){ AG.sel.clear(); agSelMark(); agSelBarRefresh(); }
+async function agSelDelete(){
+  if(!canPlanSettings()) return;
+  const items=agSelItems(); if(!items.length) return;
+  const tot=items.reduce((a,it)=>a+getSlot(it.k,it.s,'kayak').length,0);
+  if(!confirm('Supprimer '+items.length+' séance(s) ?'+(tot?'\n'+tot+' inscrit(s) seront retirés.':'')+'\nCette action est définitive.')) return;
+  let done=0;
+  for(const it of items){ if(!(await pgDeleteSlotCore(it.k,it.s))) break; AG.sel.delete(it.k+'|'+it.s); done++; }
+  if(done) await saveConfig();
+  renderPlanningGrid();
+  toast(done===items.length?'🗑 '+done+' séance(s) supprimée(s)':'⚠️ '+done+'/'+items.length+' supprimée(s) — arrêt sur erreur', done===items.length?'success':'error');
+}
+async function agSelBlock(){
+  if(!canPlanSettings()) return;
+  const items=agSelItems(); if(!items.length) return;
+  const on=!items.every(it=>getKayakSlotCfg(it.k,it.s).blocked);
+  items.forEach(it=>{ getKayakSlotCfg(it.k,it.s).blocked=on; });
+  await saveConfig(); renderPlanningGrid();
+  toast(on?'🚫 '+items.length+' séance(s) bloquée(s)':'🔓 '+items.length+' séance(s) débloquée(s)','success');
+}
+// Nouvelle heure de début pour toutes les séances cochées (la durée de chacune est conservée)
+async function agSelTime(){
+  if(!canPlanSettings()) return;
+  const items=agSelItems(); if(!items.length) return;
+  const v=prompt('Nouvelle heure de début pour les '+items.length+' séance(s) (durée conservée), ex : 9h30');
+  if(v===null) return;
+  const m=/^\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\s*$/i.exec(v);
+  if(!m){ toast('Heure invalide (ex : 9h30)','error'); return; }
+  const st=(+m[1])*60+(+(m[2]||0));
+  const jobs=items.map(it=>{ const p=pgParseSlot(it.s); return p?{k:it.k,s:it.s,newS:pgFmtMin(st)+'-'+pgFmtMin(st+(p[1]-p[0]))}:null; }).filter(Boolean);
+  const bad=jobs.find(j=>pgTimeError(j.newS)); if(bad){ toast('⚠️ '+bad.newS+' : '+pgTimeError(bad.newS),'error'); return; }
+  let left=jobs.filter(j=>j.s!==j.newS), moved=0, progress=true;
+  while(left.length && progress){
+    progress=false; const rest=[];
+    for(const j of left){
+      try{ await pgRenameKayakSlot(j.k,j.s,j.newS); AG.sel.delete(j.k+'|'+j.s); AG.sel.add(j.k+'|'+j.newS); moved++; progress=true; }
+      catch(e){ j.err=e.message||String(e); rest.push(j); }
+    }
+    left=rest;
+  }
+  if(moved) await saveConfig();
+  renderPlanningGrid();
+  toast(left.length?'⚠️ '+moved+' modifiée(s), '+left.length+' impossible(s) : '+left[0].err : '✅ '+moved+' séance(s) modifiée(s)', left.length?'error':'success');
 }
 function agBodyClick(e){
   if(window.PC && PC.justSwiped) return;
