@@ -5396,6 +5396,33 @@ function cfgRestoreFile(inp){
   r.onload=()=>{ let o=null; try{ o=JSON.parse(r.result); }catch(e){} inp.value=''; cfgRestore(o); };
   r.readAsText(f);
 }
+
+// Reconstruit les horaires personnalisés (customSlots) à partir des créneaux utilisés par les inscriptions existantes.
+async function cfgRebuildFromInscriptions(){
+  if(!S.isAdmin || S.isAdmin2) return;
+  try{ await load(); }catch(e){}
+  const defaults=new Set([...S.morningOrder,...S.afternoonOrder]);
+  const found={}; let nb=0;
+  Object.keys(S.data||{}).sort().forEach(k=>{
+    const labels=Object.keys(S.data[k]||{}).filter(l=>(S.data[k][l]||[]).length && pgParseSlot(l));
+    if(!labels.some(l=>!defaults.has(l))) return;      // ce jour n'utilise que les horaires standard
+    const ex=S.customSlots&&S.customSlots[k];
+    const all=new Set([...labels,...(ex?[...(ex.morning||[]),...(ex.afternoon||[])]:[])]);
+    const st=l=>pgParseSlot(l)[0];
+    const arr=[...all].filter(l=>pgParseSlot(l)).sort((a,b)=>st(a)-st(b));
+    found[k]={ morning:arr.filter(l=>st(l)<720), afternoon:arr.filter(l=>st(l)>=720) };
+    nb++;
+  });
+  if(!nb){ toast('Aucun jour avec des horaires non standard dans les inscriptions.','error'); return; }
+  const ex=Object.keys(found).slice(0,3).map(k=>fmtDMY(k)+' : '+[...found[k].morning,...found[k].afternoon].join(', ')).join('\n');
+  if(!confirm('Horaires retrouvés pour '+nb+' jour(s) :\n'+ex+(nb>3?'\n…':'')+'\n\nLes appliquer au planning ?')) return;
+  const prio = !S.priorityOn && confirm('Réactiver aussi la priorité des créneaux ?');
+  try{ cfgBackupPush(S._cfgRaw,'avant reconstruction'); }catch(e){}
+  S.customSlots=Object.assign({}, S.customSlots||{}, found);
+  if(prio) S.priorityOn=true;
+  await saveConfig(); render(); cfgBkClose();
+  toast('✅ Horaires reconstruits pour '+nb+' jour(s)','success');
+}
 function cfgBkClose(){ const o=document.getElementById('cfgBkOv'); if(o) o.remove(); }
 function cfgBkOpen(){
   cfgBkClose();
@@ -5411,6 +5438,7 @@ function cfgBkOpen(){
     <p style="font-size:.78rem;color:var(--text3);margin:0 0 12px">Sauvegardes automatiques gardées sur cet appareil (15 dernières). Vous pouvez aussi exporter / importer un fichier.</p>
     ${rows}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
       <button class="btn btn-sm" onclick="cfgExportNow()">⬇️ Exporter la config actuelle</button>
       <button class="btn btn-sm" onclick="document.getElementById('cfgBkFile').click()">⬆️ Importer un fichier…</button>
       <input type="file" id="cfgBkFile" accept=".json,application/json" style="display:none" onchange="cfgRestoreFile(this)">
@@ -6135,6 +6163,7 @@ function renderKayakSlotBlock(k,slot){
       <span style="font-size:.72rem;color:var(--text3)">Admin:</span>
       ${renderKayakLabelSelect(k,slot,label)}
       <button class="btn btn-sm" style="background:#dc2626;color:white;font-size:.72rem" onclick="toggleKayakBlock('${k}','${slot}')">🚫 Bloquer</button>
+      <button class="btn btn-sm" style="color:var(--red);border-color:var(--red);font-size:.72rem" title="Supprimer ce créneau" onclick="kxDeleteSlotDays(['${k}'],'${slot}')">🗑 Supprimer</button>
       <button class="btn btn-sm" style="background:${isExclusiveSlot(k,slot)?'#4f46e5':'#e0e7ff'};color:${isExclusiveSlot(k,slot)?'#fff':'#3730a3'};font-size:.72rem" title="${esc(L('Un seul groupe peut s\'inscrire','Only one group can register'))}" onclick="toggleKayakExclusive('${k}','${slot}')">🔐 ${isExclusiveSlot(k,slot)?L('Exclusif ✓','Exclusive ✓'):L('Exclusif','Exclusive')}</button>
       ${(()=>{ const ps=priorityState(k,slot); if(!ps||!ps.waitFor) return '';
         return ps.forced
@@ -6463,6 +6492,7 @@ function renderKayakSlotParams(){
         onclick="blToggleBlock('${esc(slot)}')">
         ${anyBlocked?`🔓 Débloquer${multi?' (tous)':''}`:`🚫 Bloquer${multi?' (tous)':''}`}
       </button>
+      <button class="btn btn-sm" style="color:var(--red);border-color:var(--red);font-size:.72rem;white-space:nowrap" title="Supprimer ce créneau${multi?' sur les jours sélectionnés':''}" onclick="kxDeleteSlotDays(blActiveDays(),'${esc(slot)}')">🗑 Supprimer${multi?' (tous)':''}</button>
       <!-- Priorité : ouvrir malgré la priorité -->
       ${(()=>{ if(!isPriorityActive(days[0])&&!days.some(k=>isForceOpen(k,slot))) return '';
         const anyForce=days.some(k=>isForceOpen(k,slot));
@@ -6515,6 +6545,20 @@ async function blToggleExclusive(slot){
   toast(any ? L(`👥 "${slot}" : partagé`,`👥 "${slot}": shared`) : L(`🔐 "${slot}" : exclusif sur ${days.length} jour(s)`,`🔐 "${slot}": exclusive on ${days.length} day(s)`),'success');
 }
 // Ouvre/rétablit la priorité d'un créneau sur tous les jours sélectionnés
+
+// Supprime un créneau (séance) sur un ou plusieurs jours : inscrits retirés, créneau enlevé, config enregistrée
+async function kxDeleteSlotDays(days, slot){
+  if(!canPlanSettings() || !days || !days.length) return;
+  const tot=days.reduce((a,k)=>a+getSlot(k,slot,'kayak').length,0);
+  const where = days.length>1 ? days.length+' jours' : fmtDMY(days[0]);
+  if(!confirm('Supprimer le créneau '+slot+' ('+where+') ?'+(tot?'\n'+tot+' inscrit(s) seront retirés.':''))) return;
+  let done=0;
+  for(const k of days){ if(!(await pgDeleteSlotCore(k,slot))) break; done++; }
+  if(done) await saveConfig();
+  try{ render(); renderKayakSlotParams(); }catch(e){}
+  try{ if(document.getElementById('agOverlay')) agRender(); }catch(e){}
+  toast(done===days.length ? '🗑 Créneau '+slot+' supprimé ('+done+' jour'+(done>1?'s':'')+')' : '⚠️ '+done+'/'+days.length+' jour(s) supprimé(s) — arrêt sur erreur', done===days.length?'success':'error');
+}
 async function blToggleForceOpen(slot){
   const days = blActiveDays();
   if(!days.length) return;
