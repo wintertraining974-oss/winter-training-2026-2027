@@ -7407,7 +7407,6 @@ function pgCalHtml(isKayak){
         <div style="display:flex">
           <div style="width:46px;position:relative;height:${H}px;flex:none">${hours.join('')}</div>
           <div ${canDrag?'id="agBody" onclick="agBodyClick(event)" onpointerdown="agDown(event)"':''} style="flex:1;position:relative;height:${H}px;background-image:repeating-linear-gradient(to bottom,${line} 0 1px,transparent 1px ${PH}px),repeating-linear-gradient(to bottom,transparent 0 ${PH/2-1}px,${half} ${PH/2-1}px ${PH/2}px,transparent ${PH/2}px ${PH}px)">
-            ${(t0<=720 && t1>=780)?`<div style="position:absolute;left:0;right:0;top:${(720-t0)/60*PH}px;height:${PH}px;background:rgba(128,128,128,.10);pointer-events:none"></div>`:''}
             ${days.map((d,i)=>`<div style="position:absolute;top:0;bottom:0;left:calc(${i}*100%/7);border-left:1px solid ${line};pointer-events:none${dk(d)===today?';background:rgba(95,143,35,.06)':''}"></div>`).join('')}
             ${blocks}
           </div>
@@ -7429,7 +7428,7 @@ function pgOpenSlot(dateK, slot, act){
   _pgSheet = { dateK, slot, act };
   pgRenderSheet();
 }
-// ── Construction du planning : horaires par pas de 15' (7h-12h / 13h-18h) ──
+// ── Construction du planning : horaires par pas de 15' (7h-18h, sans pause imposée) ──
 function pgFmtMin(m){ const h=Math.floor(m/60), mm=m%60; return h+'h'+(mm?String(mm).padStart(2,'0'):''); }
 function pgFmtClock(m){ return Math.floor(m/60)+':'+String(m%60).padStart(2,'0'); }
 function pgParseSlot(sl){
@@ -7441,12 +7440,10 @@ function pgTimeError(label){
   const [a,b]=p;
   if(b<=a) return "L'heure de fin doit être après l'heure de début";
   if(a<420 || b>1080) return 'Les séances sont entre 7h et 18h';
-  if(a<720 && b>720) return 'Une séance ne peut pas chevaucher la pause 12h-13h';
-  if(a>=720 && a<780) return 'Pas de séance entre 12h et 13h';
   return '';
 }
 function pgTimeOpts(kind, sel){
-  const rng = kind==='s' ? [[420,705],[780,1065]] : [[435,720],[795,1080]];
+  const rng = kind==='s' ? [[420,1065]] : [[435,1080]];
   const vals=[]; rng.forEach(([a,b])=>{ for(let m=a;m<=b;m+=15) vals.push(m); });
   if(sel!=null && !vals.includes(sel)){ vals.push(sel); vals.sort((x,y)=>x-y); }
   return vals.map(m=>`<option value="${m}"${m===sel?' selected':''}>${pgFmtClock(m)}</option>`).join('');
@@ -7671,7 +7668,6 @@ function agRender(){
         <div style="display:flex">
           <div style="width:46px;position:relative;height:${H}px;flex:none">${hours.join('')}</div>
           <div id="agBody" onclick="agBodyClick(event)" onpointerdown="agDown(event)" style="flex:1;position:relative;height:${H}px;background-image:repeating-linear-gradient(to bottom,${line} 0 1px,transparent 1px ${AG_PH}px),repeating-linear-gradient(to bottom,transparent 0 ${AG_PH/2-1}px,${half} ${AG_PH/2-1}px ${AG_PH/2}px,transparent ${AG_PH/2}px ${AG_PH}px)">
-            <div style="position:absolute;left:0;right:0;top:${(720-AG_T0)/60*AG_PH}px;height:${AG_PH}px;background:rgba(128,128,128,.10);pointer-events:none"></div>
             ${days.map((d,i)=>`<div style="position:absolute;top:0;bottom:0;left:calc(${i}*100%/7);border-left:1px solid ${line};pointer-events:none"></div>`).join('')}
             ${blocks}
           </div>
@@ -7784,7 +7780,7 @@ function agBodyClick(e){
   const body=document.getElementById('agBody'), r=body.getBoundingClientRect();
   const idx=Math.max(0,Math.min(6,Math.floor((e.clientX-r.left)/(r.width/7))));
   let st=AG_T0+Math.floor((e.clientY-r.top)/AG_PH*4)*15;
-  st=Math.max(AG_T0,Math.min(AG_T1-60,st)); if(st<720 && st+60>720) st=660; else if(st>=720 && st<780) st=780;
+  st=Math.max(AG_T0,Math.min(AG_T1-60,st));
   const d=new Date(AG.week.getFullYear(),AG.week.getMonth(),AG.week.getDate()+idx);
   if(isClosed(d)||outOfRange(d)){ toast('Journée bloquée ou hors saison','error'); return; }
   pgAddSlotSheet(dk(d), pgFmtMin(st)+'-'+pgFmtMin(st+60));
