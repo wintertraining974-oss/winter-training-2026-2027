@@ -860,6 +860,7 @@ header .user-pill { color: #fff; }
     <h2 style="text-align:center">Problème technique — Technical issue</h2>
     <p style="color:#7c2d12">Suite à un problème technique, le planning est en cours de vérification et de restauration. <b>L'accès à l'application est temporairement suspendu.</b> Nous vous préviendrons dès la réouverture. Pensez à vérifier vos inscriptions à ce moment-là. Merci de votre compréhension.</p>
     <p style="color:#7c2d12;border-top:1px dashed #fdba74;padding-top:8px;margin-top:8px">Following a technical issue, the planning is being checked and restored. <b>Access to the application is temporarily suspended.</b> We will let you know as soon as it reopens. Please re-check your registrations then. Thank you for your understanding.</p>
+    <p id="maintCustomMsg" style="display:none;color:#7c2d12;font-weight:700;border-top:1px dashed #fdba74;padding-top:8px;margin-top:8px"></p>
     <button class="btn" style="margin-top:14px;width:100%" onclick="logout()">Se déconnecter / Log out</button>
   </div>
 </div>
@@ -5009,8 +5010,8 @@ function userStartDate(){
 // ── MODE MAINTENANCE ─────────────────────────────────────────────────────────────
 // true  : message « problème technique » sur la page de connexion + accès fermé à tous sauf au super-admin.
 // false : fonctionnement normal. (Pour rouvrir l'appli, remplacer true par false puis republier le fichier.)
-var MAINTENANCE_MODE = true;
-(function(){ const f=()=>{ const b=document.getElementById('maintBanner'); if(b) b.style.display=MAINTENANCE_MODE?'':'none'; }; if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',f); else f(); })();
+var MAINTENANCE_MODE = true;   // valeur par défaut tant que le bouton « Accès ouvert / fermé » n'a jamais été utilisé
+var MAINT = { on: MAINTENANCE_MODE, msg:'' };   // état réel : lu dans la base (config, key='maintenance')
 let S = {
   page:'quickreg',
   athletes:[], teams:[], myTeam:null, teamManagers:[],
@@ -5187,6 +5188,7 @@ async function submitAuth(){
 async function logout(){
   await sb.auth.signOut();
   S.session=null; S.profile=null; S.isAdmin=false; S.isAdmin2=false; S.isAccueil=false; S.isReadonly=false; S.isSuivi=false; S.isResp=false; S.sharedAcct=false;
+  try{ maintPaintAdmin(); }catch(e){}
   adminPendingClear();
   ['pendingScreen','blockedScreen','resetPwdScreen','appHeader','appBody','readonlyBanner'].forEach(id=>{
     const el=document.getElementById(id);
@@ -5228,21 +5230,10 @@ async function onAuthed(session){
     document.getElementById(id).style.display='none';
   });
 
-  // Mode maintenance : seul le super-admin (profil réel is_admin) peut entrer
-  if(MAINTENANCE_MODE){
-    const realSuper = !!(S.profile && S.profile.is_admin);
-    if(!realSuper){
-      ['appHeader','appBody'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display='none'; });
-      document.getElementById('maintScreen').style.display='flex';
-      return;
-    }
-    if(!document.getElementById('maintAdminTag')){
-      const tg=document.createElement('div'); tg.id='maintAdminTag';
-      tg.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99999;background:#f97316;color:#fff;font-size:.72rem;font-weight:700;padding:5px 10px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.3)';
-      tg.textContent='🛠 Mode maintenance actif — seuls les administrateurs ont accès';
-      document.body.appendChild(tg);
-    }
-  }
+  // Accès fermé : seul le super-admin (profil réel is_admin) peut entrer
+  await maintFetch();
+  if(maintApply()) return;
+  maintPaintAdmin();
   // Compte bloqué
   if(profile?.blocked && !S.isAdmin){
     document.getElementById('blockedScreen').style.display='flex';
@@ -5480,6 +5471,15 @@ function cfgBkOpen(){
   o.innerHTML=`<div style="background:var(--white);border-radius:12px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:18px">
     <h3 style="margin:0 0 6px">💾 Sauvegardes du planning paramétré</h3>
     <p style="font-size:.78rem;color:var(--text3);margin:0 0 12px">Sauvegardes automatiques gardées sur cet appareil (15 dernières). Vous pouvez aussi exporter / importer un fichier.</p>
+    <div style="border:1px solid #93c5fd;background:rgba(59,130,246,.07);border-radius:10px;padding:10px;margin-bottom:12px">
+      <b style="font-size:.85rem">💾 Sauvegarde complète en fichier (inscriptions + séances)</b>
+      <div style="font-size:.76rem;color:var(--text3);margin:3px 0 8px">Un seul fichier à télécharger, à garder en lieu sûr. En cas de bug, tu le rechargeais ici pour tout remettre.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-primary" onclick="backupDownload()">⬇️ Télécharger la sauvegarde complète</button>
+        ${canPlanSettings()?`<button class="btn btn-sm" onclick="document.getElementById('bkRsFile').click()">⬆️ Restaurer depuis un fichier…</button>
+        <input type="file" id="bkRsFile" accept=".json,application/json" style="display:none" onchange="backupRestoreFile(this)">`:''}
+      </div>
+    </div>
     ${rows}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
@@ -5518,9 +5518,160 @@ async function loadConfig() {
   if (cfg.muscuSlots !== undefined && Array.isArray(cfg.muscuSlots) && cfg.muscuSlots.length) S.muscuSlots = cfg.muscuSlots;
 }
 
+// ══════════════════════════════════════════════════════════════
+// BOUTON D'ACCÈS (super-admin) : ferme / rouvre l'application à tous les utilisateurs
+// L'état est stocké dans la table config (ligne key='maintenance') : il est lu par tous les appareils (toutes les 10 s).
+// ══════════════════════════════════════════════════════════════
+async function maintFetch(){
+  try{
+    const { data, error } = await sb.from('config').select('value').eq('key','maintenance');
+    if(error) return false;
+    if(data && data.length && data[0].value && typeof data[0].value.on==='boolean'){ MAINT.on=data[0].value.on; MAINT.msg=data[0].value.msg||''; }
+    return true;
+  }catch(e){ return false; }
+}
+function maintIsSuper(){ return !!(S.session && S.profile && S.profile.is_admin); }
+// Utilisateur non-admin : affiche l'écran de maintenance si l'accès est fermé. Renvoie true si l'écran est affiché.
+function maintApply(){
+  if(!MAINT.on || !S.session || maintIsSuper()) return false;
+  ['appHeader','appBody','readonlyBanner','authScreen','pendingScreen','blockedScreen'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display='none'; });
+  const cm=document.getElementById('maintCustomMsg'); if(cm){ cm.textContent=MAINT.msg||''; cm.style.display=MAINT.msg?'block':'none'; }
+  document.getElementById('maintScreen').style.display='flex';
+  return true;
+}
+async function maintPoll(){
+  if(!S.session || !S.profile) return;
+  const ok=await maintFetch(); if(!ok) return;
+  if(maintIsSuper()){ maintPaintAdmin(); return; }
+  const scr=document.getElementById('maintScreen'), shown=!!(scr && scr.style.display==='flex');
+  if(MAINT.on && !shown) maintApply();
+  else if(!MAINT.on && shown) location.reload();     // l'accès vient d'être rouvert
+}
+async function maintToggle(){
+  if(!maintIsSuper()) return;
+  const closing=!MAINT.on; let msg=MAINT.msg||'';
+  if(closing){
+    const r=prompt("Fermer l'accès à TOUS les utilisateurs (seuls les super-admins restent connectés).\n\nMessage à afficher (facultatif) :", msg);
+    if(r===null) return; msg=r.trim();
+  } else if(!confirm("Rouvrir l'accès à tout le monde ?")) return;
+  const { error } = await sb.from('config').upsert({ key:'maintenance', value:{ on:closing, msg:closing?msg:'', by:(S.session.user.email||''), at:new Date().toISOString() } });
+  if(error){ toast("⚠️ Impossible de changer l'accès : "+(error.message||error),'error'); return; }
+  MAINT.on=closing; MAINT.msg=closing?msg:'';
+  maintPaintAdmin();
+  toast(closing?'🔴 Accès fermé aux utilisateurs':'🟢 Accès rouvert à tout le monde','success');
+}
+function maintPaintAdmin(){
+  let box=document.getElementById('adminDock');
+  if(!maintIsSuper()){ if(box) box.remove(); return; }
+  if(!box){ box=document.createElement('div'); box.id='adminDock';
+    box.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99999;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 16px)';
+    document.body.appendChild(box); }
+  const bs='border:0;border-radius:9px;padding:8px 12px;font-size:.78rem;font-weight:800;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)';
+  box.innerHTML=`<button type="button" onclick="maintToggle()" title="${MAINT.on?"Les utilisateurs voient l'écran de maintenance. Cliquer pour rouvrir l'accès à tout le monde.":"Cliquer pour fermer l'accès aux utilisateurs pendant que tu modifies."}" style="${bs};background:${MAINT.on?'#dc2626':'#16a34a'}">${MAINT.on?'🔴 ACCÈS FERMÉ — cliquer pour rouvrir à tous':'🟢 Accès ouvert à tous — cliquer pour fermer'}</button>
+    <button type="button" onclick="cfgBkOpen()" title="Télécharger / restaurer une sauvegarde complète" style="${bs};background:#0f172a">💾 Sauvegarde</button>`;
+}
+
+// ══════════════════════════════════════════════════════════════
+// SAUVEGARDE COMPLÈTE EN FICHIER : inscriptions + séances (horaires, blocages, capacités, journées bloquées…)
+// ══════════════════════════════════════════════════════════════
+function bkStamp(){ return new Date().toISOString().slice(0,16).replace(/[:T]/g,'-'); }
+async function backupBuild(){
+  const { data, error } = await fetchAllInscriptions(); if(error) throw error;
+  return { type:'wt-sauvegarde', version:1, exporte_le:new Date().toISOString(), par:(S.session&&S.session.user&&S.session.user.email)||'',
+    config:S._cfgRaw||null, inscriptions:data||[] };
+}
+async function backupDownload(){
+  if(!S.isAdmin) return;
+  try{ const b=await backupBuild(); cfgDownload(b,'sauvegarde_planning_'+bkStamp()+'.json'); toast('💾 Sauvegarde téléchargée : '+b.inscriptions.length+' inscriptions + séances','success'); }
+  catch(e){ toast('⚠️ '+(e.message||e),'error'); }
+}
+function backupRestoreFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ let o=null; try{ o=JSON.parse(r.result); }catch(e){} inp.value=''; backupRestoreOpen(o); };
+  r.readAsText(f);
+}
+var BK_RS = { file:null, diff:null, cur:[] };
+function backupRsClose(){ const o=document.getElementById('bkRsOv'); if(o) o.remove(); }
+async function backupRestoreOpen(o){
+  if(!canPlanSettings()) return;
+  if(!o || o.type!=='wt-sauvegarde' || !Array.isArray(o.inscriptions)){ toast("Fichier invalide : ce n'est pas une sauvegarde complète du planning.",'error'); return; }
+  const { data:cur, error } = await fetchAllInscriptions(); if(error){ toast('⚠️ '+(error.message||error),'error'); return; }
+  const diff=histDiffRows(o.inscriptions, cur||[]);
+  BK_RS={ file:o, diff, cur:cur||[] };
+  backupRsClose(); cfgBkClose();
+  const when=o.exporte_le?new Date(o.exporte_le).toLocaleString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'?';
+  const ov=document.createElement('div'); ov.id='bkRsOv';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:14px';
+  ov.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:12px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:18px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><h3 style="margin:0;flex:1">⬆️ Restaurer depuis une sauvegarde</h3><button class="btn btn-sm" onclick="backupRsClose()">✕</button></div>
+    <p style="font-size:.82rem;margin:0 0 10px">Sauvegarde du <b>${esc(when)}</b> : <b>${o.inscriptions.length}</b> inscriptions · ${o.config?esc(cfgBkSummary(o.config)):'pas de configuration'}.<br>
+    Aujourd'hui : <b>${(cur||[]).length}</b> inscriptions. Comparaison : identiques <b>${diff.same}</b> · manquantes <b style="color:${diff.missing.length?'#b91c1c':'#15803d'}">${diff.missing.length}</b> · séances déplacées depuis <b>${diff.moved.length}</b> · en plus aujourd'hui <b>${diff.extra.length}</b>.</p>
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px">
+      <b style="font-size:.86rem">↩ Option sûre : ajouter seulement ce qui manque</b>
+      <div style="font-size:.78rem;color:var(--text3);margin:3px 0 6px">Rajoute les ${diff.missing.length} inscriptions absentes (et recrée leurs horaires). Ne supprime et ne modifie rien d'autre.</div>
+      <button class="btn btn-sm btn-primary" ${diff.missing.length?'':'disabled'} onclick="backupApplyAdd()">↩ Ajouter les ${diff.missing.length} inscriptions manquantes</button>
+    </div>
+    <div style="border:1px solid #fca5a5;border-radius:10px;padding:10px 12px">
+      <b style="font-size:.86rem;color:#b91c1c">♻️ Tout remettre exactement comme dans le fichier</b>
+      <div style="font-size:.78rem;color:var(--text3);margin:3px 0 6px">Remplace la configuration (séances, horaires, blocages…) ET toutes les inscriptions par celles du fichier. Une copie de l'état actuel est téléchargée avant.</div>
+      <button class="btn btn-sm" style="background:#dc2626;color:#fff" onclick="backupApplyExact()">♻️ Remplacer tout par le fichier…</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+}
+function bkCleanRow(r){ const c={...r}; delete c.id; return c; }
+async function backupApplyAdd(){
+  const R=BK_RS; if(!R.file || !canPlanSettings()) return;
+  const miss=R.diff.missing; if(!miss.length) return;
+  if(!confirm('Ajouter '+miss.length+" inscription(s) présentes dans le fichier et absentes aujourd'hui ?\n(Rien n'est supprimé.)")) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant restauration fichier'); }catch(e){}
+  let nSlots=0;
+  miss.forEach(r=>{
+    if((r.activity||'kayak')!=='kayak' || !pgParseSlot(r.creneau) || allSlots(r.date).includes(r.creneau)) return;
+    const cs=ensureKayakCustomSlots(r.date); cs[slotStartMinutes(r.creneau)>=720?'afternoon':'morning'].push(r.creneau); nSlots++;
+  });
+  if(nSlots) await saveConfig();
+  let n=0; HIST.ctx='restore-file';
+  try{ for(let i=0;i<miss.length;i+=100){ const d=await sbInsertMany(miss.slice(i,i+100).map(bkCleanRow)); n+=(d||[]).length; } }
+  catch(e){ toast('⚠️ '+(e.message||e),'error'); }
+  HIST.ctx='';
+  backupRsClose(); await load(); render();
+  toast('↩ '+n+' inscription(s) rajoutée(s)'+(nSlots?' · '+nSlots+' horaire(s) recréé(s)':''),'success');
+}
+async function backupApplyExact(){
+  const R=BK_RS; if(!R.file || !canPlanSettings()) return;
+  const w=prompt("⚠️ Cette action REMPLACE la configuration et toutes les inscriptions actuelles par celles du fichier ("+R.file.inscriptions.length+" inscriptions).\n\nUne copie de l'état actuel sera d'abord téléchargée.\n\nTape RESTAURER pour confirmer :");
+  if((w||'').trim()!=='RESTAURER') return;
+  try{ cfgDownload(await backupBuild(),'AVANT_restauration_'+bkStamp()+'.json'); }
+  catch(e){ if(!confirm("Impossible de télécharger la copie de sécurité ("+(e.message||e)+"). Continuer quand même ?")) return; }
+  try{ cfgBackupPush(S._cfgRaw,'avant restauration complète'); }catch(e){}
+  const oldIds=R.cur.map(r=>r.id).filter(x=>x!=null);
+  try{
+    // 1) on insère d'abord les inscriptions du fichier (si ça échoue, rien n'est supprimé)
+    HIST.ctx='restore-file';
+    for(let i=0;i<R.file.inscriptions.length;i+=100){ await sbInsertMany(R.file.inscriptions.slice(i,i+100).map(bkCleanRow)); }
+    // 2) puis on supprime les anciennes lignes
+    HIST.ctx='restore-file'; histSummarize('unregister', R.cur, true);
+    for(let i=0;i<oldIds.length;i+=200){
+      const { error } = await sb.from('inscriptions').delete().in('id', oldIds.slice(i,i+200));
+      if(error) throw error;
+    }
+    HIST.ctx='';
+    // 3) configuration
+    if(R.file.config){
+      const { error } = await sb.from('config').upsert({ key:'admin', value:R.file.config });
+      if(error) throw error;
+      S._cfgLoaded=true; await loadConfig();
+    }
+  }catch(e){ HIST.ctx=''; toast('⚠️ Restauration interrompue : '+(e.message||e)+' — la copie AVANT_restauration a été téléchargée.','error'); await load(); render(); return; }
+  backupRsClose(); await load(); render();
+  toast('♻️ Planning restauré depuis le fichier','success');
+}
+
 // ── Polling temps réel ────────────────────────────────────────────────
 
 async function silentReload() {
+  maintPoll();
   if (!S.session) return;
   if (document.querySelector('.modal-bg.show')) return;
   const { data: rows, error } = await fetchAllInscriptions();
@@ -11750,7 +11901,7 @@ function renderRecap(start, days){
       if(document.getElementById('resetPwdScreen').style.display==='flex') return;
       if(!S.session) await onAuthed(session);
     } else if(event === 'SIGNED_OUT'){
-      S.session=null; S.profile=null; S.isAdmin=false;
+      S.session=null; S.profile=null; S.isAdmin=false; try{ maintPaintAdmin(); }catch(e){}
       ['resetPwdScreen','pendingScreen','blockedScreen','appHeader','appBody'].forEach(id=>{
         const el=document.getElementById(id); if(el) el.style.display='none';
       });
@@ -11759,6 +11910,8 @@ function renderRecap(start, days){
     }
   });
 
+  // Bandeau « problème technique » de la page de connexion : selon l'état réel (si la base est lisible sans connexion)
+  maintFetch().then(ok=>{ const b=document.getElementById('maintBanner'); if(b) b.style.display=(ok&&MAINT.on)?'':'none'; });
   // ⏱ Temps réel : rechargement silencieux toutes les 10 secondes
   setInterval(silentReload, 10000);
 })();
