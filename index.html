@@ -8220,7 +8220,7 @@ function pgRenderSheet(){
         <select class="field" id="pgTeamSel" onchange="pgTeamPreview()" style="flex:1;padding:6px 8px;font-size:.85rem">
           ${teams.length ? teams.map(tm=>`<option value="${tm.id}">${esc(tm.name)} (${nHere(tm)}/${tm.members.length})</option>`).join('') : '<option value="">Aucune team avec athlètes</option>'}
         </select>
-        <button class="btn btn-sm btn-primary" onclick="pgAddTeam()" ${teams.length?'':'disabled'}>Ajouter</button>
+        <button class="btn btn-sm btn-primary" id="pgTeamAddBtn" onclick="pgAddTeam()" ${teams.length?'':'disabled'}>Ajouter</button>
       </div>
       <div id="pgTeamPreview" style="margin-top:6px;font-size:.8rem">${teams.length?pgTeamPreviewHtml(teams[0],dateK):''}</div>
 
@@ -8882,7 +8882,7 @@ function histRender(){
       <select class="field" onchange="histSet('f',this.value)">${opt('all',L('Tout','All'))}${opt('reg',L('Inscriptions / annulations','Registrations / cancellations'))}${opt('undo',L('Corrections','Corrections'))}${opt('admin',L('Actions admin','Admin actions'))}</select>
       <button class="btn btn-sm" onclick="histOpen()">↻ ${esc(L('Actualiser','Refresh'))}</button>
       <button class="btn btn-sm" style="background:#16a34a;color:#fff" title="Rétablit toutes les désinscriptions affichées (utilise la recherche / le filtre pour limiter)" onclick="histUndoAll()">↩ ${esc(L('Tout rétablir (désinscriptions affichées)','Restore all shown cancellations'))}</button>
-      <button class="btn btn-sm" style="background:#4f46e5;color:#fff" title="Réapplique les blocages, étiquettes (CRRCK/CLUB…) et créneaux exclusifs enregistrés dans l'historique" onclick="histReplaySlotConfig()">🛠 ${esc(L('Rétablir les paramètres des séances','Restore session settings'))}</button>
+      <button class="btn btn-sm" style="background:#4f46e5;color:#fff" title="Réapplique les blocages, étiquettes (CRRCK/CLUB…) et créneaux exclusifs enregistrés dans l'historique" onclick="histReplaySlotConfig()">🛠 ${esc(L('Rejouer les réglages jusqu\'à une date','Replay settings up to a date'))}</button>
       ${canPlanSettings()?`<button class="btn btn-sm" style="background:#b45309;color:#fff" title="Relit tout le journal depuis le début, étape par étape, jusqu'à une date" onclick="histRpOpen()">⏪ ${esc(L("Rejouer jusqu'à une date…","Replay up to a date…"))}</button>`:''}
     </div><div id="histList"></div>`;
   el.innerHTML=h; histRenderList();
@@ -8925,38 +8925,65 @@ function histGo(dateK,act){
 // Réapplique, dans l'ordre chronologique, les paramètres de séance (bloqué / étiquette / exclusif) journalisés dans l'historique
 async function histReplaySlotConfig(){
   if(!canPlanSettings()) return;
-  const { data, error } = await sb.from('activity_log').select('*').eq('action','slot-config').order('created_at',{ascending:true}).limit(5000);
+  const v=prompt("Rejouer l'historique des réglages (blocages, étiquettes, créneaux exclusifs, jours fermés) en ordre chronologique, jusqu'au (inclus) :\nJJ/MM/AAAA — vide = jusqu'à aujourd'hui","08/12/2026");
+  if(v===null) return;
+  let until=null;
+  if(v.trim()){
+    const m=/^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\s*$/.exec(v);
+    if(!m){ toast('Date invalide (JJ/MM/AAAA).','error'); return; }
+    until=new Date(+m[3],+m[2]-1,+m[1],23,59,59,999);
+  }
+  const { data, error } = await sb.from('activity_log').select('*').in('action',['slot-config','day-block','day-reopen']).order('created_at',{ascending:true}).limit(5000);
   if(error){ toast(error.message,'error'); return; }
-  const last={};   // dernier état connu par (activité, date, créneau)
+  const last={}, days={};   // dernier état connu par séance / par jour
+  let used=0;
   (data||[]).forEach(h=>{
-    if(!h.date||!h.slot||!h.details) return;
+    if(until && new Date(h.created_at)>until) return;
+    if(h.action==='day-block' && h.date){ days[h.date]={ closed:true, reason:(h.details&&h.details.reason)||'' }; used++; return; }
+    if(h.action==='day-reopen' && h.date){ days[h.date]={ closed:false }; used++; return; }
+    if(h.action!=='slot-config' || !h.date||!h.slot||!h.details) return;
     const d=h.details, act=(h.activity==='muscu')?'muscu':'kayak', key=act+'|'+h.date+'|'+h.slot;
     const st=last[key]||(last[key]={act,k:h.date,s:h.slot});
     if('bloqué' in d) st.blocked=!!d['bloqué'];
     if('étiquette' in d) st.label=(d['étiquette']==='—')?'':d['étiquette'];
     if('exclusif' in d) st.exclusive=!!d['exclusif'];
     if('exclusive' in d) st.exclusive=!!d['exclusive'];
+    used++;
   });
-  const list=Object.values(last);
-  if(!list.length){ toast('Aucun paramètre de séance dans l\'historique.','info'); return; }
+  const list=Object.values(last), dayKeys=Object.keys(days);
+  if(!used){ toast('Aucune entrée de réglage dans l\'historique'+(until?' jusqu\'à cette date':'')+'.','info'); return; }
   const ok=list.filter(x=> (x.act==='muscu' ? (S.muscuSlots||[]) : allSlots(x.k)).includes(x.s));
   const skipped=list.length-ok.length;
-  if(!ok.length){ toast('Les séances concernées n\'existent plus (rétablis d\'abord les horaires).','error'); return; }
-  if(!confirm('Réappliquer les paramètres de '+ok.length+' séance(s) (blocage, étiquette, exclusif) ?'+(skipped?'\n'+skipped+' séance(s) ignorée(s) : horaire inexistant.':''))) return;
-  try{ cfgBackupPush(S._cfgRaw,'avant restauration paramètres'); }catch(e){}
+  if(!confirm('Historique rejoué'+(until?' jusqu\'au '+fmtDMY(dk(until)):'')+' : '+used+' entrée(s).\n→ '+ok.length+' séance(s) et '+dayKeys.length+' jour(s) seront réglés'+(skipped?'\n('+skipped+' séance(s) ignorée(s) : horaire inexistant — reconstruis d\'abord les horaires)':'')+'.\nAppliquer ?')) return;
+  try{ cfgBackupPush(S._cfgRaw,'avant rejeu de l\'historique'); }catch(e){}
   ok.forEach(x=>{
     const c = x.act==='muscu' ? getMuscuSlotCfg(x.k,x.s) : getKayakSlotCfg(x.k,x.s);
     if(x.blocked!==undefined) c.blocked=x.blocked;
     if(x.label!==undefined) c.label=x.label;
     if(x.exclusive!==undefined){ if(x.exclusive) c.exclusive=true; else delete c.exclusive; }
   });
+  S.customClosed=S.customClosed||{}; S.closedReason=S.closedReason||{};
+  dayKeys.forEach(k=>{
+    const st=days[k];
+    if(st.closed){ S.customClosed[k]=true; const r=(st.reason&&st.reason!=='—')?st.reason:''; S.closedReason[k]={ type:'other', text:r }; }
+    else { delete S.customClosed[k]; delete S.closedReason[k]; try{ if(isClosed(parseDate(k))) S.customClosed[k]=false; }catch(e){} }
+  });
   await saveConfig(); render();
-  toast('✅ Paramètres rétablis pour '+ok.length+' séance(s)'+(skipped?' ('+skipped+' ignorée(s))':''),'success');
+  toast('✅ Réglages rejoués : '+ok.length+' séance(s), '+dayKeys.length+' jour(s)'+(skipped?' ('+skipped+' ignorée(s))':''),'success');
 }
 // Rétablit d'un coup toutes les désinscriptions (non corrigées) actuellement affichées dans l'historique
 async function histUndoAll(){
   if(!S.isAdmin) return;
-  const logs=HIST.rows.filter(h=>h.action==='unregister' && !h.undone && histFilterOk(h) && h.details && h.details.rows && h.details.rows.length);
+  const v=prompt("Rétablir les désinscriptions faites À PARTIR du (JJ/MM/AAAA) — les plus anciennes sont probablement de vraies annulations :\nvide = toutes celles affichées","08/12/2026");
+  if(v===null) return;
+  let from=null;
+  if(v.trim()){ const m=/^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\s*$/.exec(v); if(!m){ toast('Date invalide (JJ/MM/AAAA).','error'); return; } from=new Date(+m[3],+m[2]-1,+m[1],0,0,0,0); }
+  let q=sb.from('activity_log').select('*').eq('action','unregister').order('created_at',{ascending:true}).limit(5000);
+  if(from) q=q.gte('created_at',from.toISOString());
+  const { data:fetched, error:fe } = await q;
+  if(fe){ toast(fe.message,'error'); return; }
+  const hasQ=!!(HIST.q||'').trim();
+  const logs=(fetched||[]).filter(h=>!h.undone && (!hasQ||histFilterOk(h)) && h.details && h.details.rows && h.details.rows.length);
   if(!logs.length){ toast(L('Aucune désinscription à rétablir dans la liste affichée.','Nothing to restore in the shown list.'),'info'); return; }
   const present=r=>(getSlot(r.date,r.creneau,r.activity||'kayak')||[]).some(a=>(a.name||'').trim().toLowerCase()===(r.nom||'').trim().toLowerCase());
   const seen=new Set(), todo=[];
@@ -9289,14 +9316,25 @@ function pgTeamPreviewHtml(tm,dateK){
   if(!tm) return '';
   const ms=(tm.members||[]).filter(m=>m.athlete).map(m=>m.athlete.full_name||'').sort((a,b)=>a.localeCompare(b));
   const here=n=>friseHere(n,dateK);
-  const li=ms.map(n=>here(n)?`<span style="display:inline-block;margin:2px 6px 2px 0">✅ ${esc(n)}</span>`:`<span style="display:inline-block;margin:2px 6px 2px 0;color:#b91c1c" title="${esc(friseInfoAdmin(n))}">⚠️ ${esc(n)}</span>`).join('');
+  const li=ms.map(n=>{ const ok=here(n); return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);cursor:pointer;${ok?'':'color:#b91c1c'}" ${ok?'':`title="${esc(friseInfoAdmin(n))}"`}>
+      <input type="checkbox" class="pg-t-chk" value="${esc(n)}" checked onchange="pgTeamCount()">
+      <span style="flex:1">${ok?'':'⚠️ '}${esc(n)}</span></label>`; }).join('');
   const out=ms.filter(n=>!here(n)).length;
-  return li+(out?`<div style="color:#b91c1c;font-size:.74rem;margin-top:2px">⚠️ ${out} hors période de la frise à cette date : une confirmation sera demandée.</div>`:'');
+  return `<div style="display:flex;gap:10px;margin-bottom:4px;font-size:.74rem">
+      <a href="#" onclick="pgTeamAll(true);return false">☑ Tout cocher</a><a href="#" onclick="pgTeamAll(false);return false">☐ Tout décocher</a></div>`
+    +li+(out?`<div style="color:#b91c1c;font-size:.74rem;margin-top:2px">⚠️ ${out} hors période de la frise à cette date : une confirmation sera demandée.</div>`:'');
+}
+function pgTeamAll(on){ document.querySelectorAll('.pg-t-chk').forEach(c=>{ c.checked=!!on; }); pgTeamCount(); }
+function pgTeamCount(){
+  const b=document.getElementById('pgTeamAddBtn'); if(!b) return;
+  const n=document.querySelectorAll('.pg-t-chk:checked').length;
+  b.textContent=n?`Ajouter (${n})`:'Ajouter'; b.disabled=!n;
 }
 function pgTeamPreview(){
   const el=document.getElementById('pgTeamPreview'), sel=document.getElementById('pgTeamSel');
   if(!el||!sel||!_pgSheet) return;
   el.innerHTML=pgTeamPreviewHtml((S.teams||[]).find(x=>x.id===sel.value),_pgSheet.dateK);
+  pgTeamCount();
 }
 async function pgToggleDisc(i){
   if(!S.isAdmin || !_pgSheet) return;
@@ -9315,8 +9353,9 @@ async function pgAddTeam(){
   const tm = (S.teams||[]).find(x=>x.id===id);
   if(!tm) return;
   const dKey = _pgSheet.dateK;
-  const entries = tm.members.filter(m=>m.athlete).map(m=>({ name:m.athlete.full_name, role:m.athlete.role||'Athlète' }));
-  if(!entries.length){ toast('Cette team n\'a aucun athlète.','error'); return; }
+  const picked = new Set([...document.querySelectorAll('.pg-t-chk:checked')].map(c=>c.value));
+  const entries = tm.members.filter(m=>m.athlete && picked.has(m.athlete.full_name)).map(m=>({ name:m.athlete.full_name, role:m.athlete.role||'Athlète' }));
+  if(!entries.length){ toast('Coche au moins un athlète.','error'); return; }
   await pgInsertEntries(entries, tm.owner_user_id || S.session.user.id, tm.name);
 }
 async function pgAddManual(){
