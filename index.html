@@ -649,6 +649,7 @@ header .user-pill { color: #fff; }
 <div class="auth-screen" id="authScreen">
   <div class="maint-card" id="maintBanner" style="display:none">
     <h3>🛠 Problème technique — Technical issue</h3>
+    <p id="maintBannerMsg" style="display:none;font-weight:700"></p>
     <p>Suite à un problème technique, le planning est en cours de vérification et de restauration. <b>L'accès à l'application est temporairement suspendu.</b> Nous vous préviendrons dès la réouverture. Pensez à vérifier vos inscriptions à ce moment-là. Merci de votre compréhension.</p>
     <p class="maint-en">Following a technical issue, the planning is being checked and restored. <b>Access to the application is temporarily suspended.</b> We will let you know as soon as it reopens. Please re-check your registrations then. Thank you for your understanding.</p>
   </div>
@@ -5540,8 +5541,35 @@ function maintApply(){
   document.getElementById('maintScreen').style.display='flex';
   return true;
 }
+function maintPaintBanner(ok){
+  const b=document.getElementById('maintBanner'); if(!b) return;
+  b.style.display=(ok && MAINT.on)?'':'none';
+  const m=document.getElementById('maintBannerMsg'); if(m){ m.textContent=MAINT.msg||''; m.style.display=(ok&&MAINT.on&&MAINT.msg)?'block':'none'; }
+}
+// Vérifie qu'un visiteur NON connecté peut lire l'état (sinon le bandeau de la page de connexion ne peut pas suivre le bouton)
+async function maintCheckPublic(expectOn){
+  try{
+    const r=await fetch(SUPABASE_URL+'/rest/v1/config?select=value&key=eq.maintenance',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
+    const j=r.ok?await r.json():null;
+    if(Array.isArray(j) && j.length && j[0].value && j[0].value.on===expectOn) return true;
+  }catch(e){}
+  return false;
+}
+function maintPublicHelp(){
+  const sql="create policy \"maintenance_lecture_publique\" on public.config\n  for select to anon using (key = 'maintenance');";
+  const o=document.createElement('div'); o.id='maintHelpOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100002;display:flex;align-items:center;justify-content:center;padding:14px';
+  o.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:12px;max-width:560px;width:100%;padding:18px">
+    <h3 style="margin:0 0 6px">⚠️ La page de connexion ne peut pas lire l'état</h3>
+    <p style="font-size:.82rem;margin:0 0 8px">L'accès est bien ${MAINT.on?'fermé':'rouvert'} pour les utilisateurs connectés, mais Supabase ne laisse pas un visiteur <b>non connecté</b> lire cette information : le message de la page de connexion ne peut donc pas apparaître / disparaître tout seul.</p>
+    <p style="font-size:.82rem;margin:0 0 6px">Une seule fois, dans Supabase → SQL Editor, exécute (n'ouvre en lecture publique que cette ligne) :</p>
+    <pre id="maintSql" style="background:#0f172a;color:#e2e8f0;border-radius:8px;padding:10px;font-size:.74rem;white-space:pre-wrap;margin:0 0 10px">${esc(sql)}</pre>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('maintSql').textContent);toast('SQL copié','success')">Copier le SQL</button><button class="btn btn-sm btn-primary" onclick="document.getElementById('maintHelpOv').remove()">Fermer</button></div></div>`;
+  document.body.appendChild(o);
+}
+var _maintHelpShown=false;
 async function maintPoll(){
-  if(!S.session || !S.profile) return;
+  if(!S.session || !S.profile){ const ok0=await maintFetch(); maintPaintBanner(ok0); return; }   // page de connexion : le bandeau suit l'état
   const ok=await maintFetch(); if(!ok) return;
   if(maintIsSuper()){ maintPaintAdmin(); return; }
   const scr=document.getElementById('maintScreen'), shown=!!(scr && scr.style.display==='flex');
@@ -5559,7 +5587,8 @@ async function maintToggle(){
   if(error){ toast("⚠️ Impossible de changer l'accès : "+(error.message||error),'error'); return; }
   MAINT.on=closing; MAINT.msg=closing?msg:'';
   maintPaintAdmin();
-  toast(closing?'🔴 Accès fermé aux utilisateurs':'🟢 Accès rouvert à tout le monde','success');
+  toast(closing?'🔴 Accès fermé aux utilisateurs — le message apparaît sur la page de connexion':'🟢 Accès rouvert à tout le monde — le message de la page de connexion est retiré','success');
+  if(!_maintHelpShown && !(await maintCheckPublic(closing))){ _maintHelpShown=true; maintPublicHelp(); }
 }
 function maintPaintAdmin(){
   let box=document.getElementById('adminDock');
@@ -11912,7 +11941,7 @@ function renderRecap(start, days){
   });
 
   // Bandeau « problème technique » de la page de connexion : selon l'état réel (si la base est lisible sans connexion)
-  maintFetch().then(ok=>{ const b=document.getElementById('maintBanner'); if(b) b.style.display=(ok&&MAINT.on)?'':'none'; });
+  maintFetch().then(ok=>maintPaintBanner(ok));
   // ⏱ Temps réel : rechargement silencieux toutes les 10 secondes
   setInterval(silentReload, 10000);
 })();
