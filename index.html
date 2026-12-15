@@ -6221,6 +6221,12 @@ function roleDisplay(r){ return r==='Encadrant'?t('roleCoach'):t('roleAth'); }
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function render(){ renderCal(); renderDayPanel(); renderMuscuDayPanel(); renderAdmin(); applyI18n(); }
 
+// Les boutons « ← Précédent / Suivant → » du haut ne servent qu'à la vue Mois et au Tableau (admin).
+// Dans le calendrier d'inscription, seuls ses propres boutons (◀ Aujourd'hui ▶, mois, zoom) sont affichés.
+function pgSyncNav(){
+  const show = S.view==='month' || (S.view==='planning' && _pgView==='table' && !!S.isAdmin);
+  ['btnPrev','btnNext'].forEach(id=>{ const b=document.getElementById(id); if(b) b.style.display = show ? '' : 'none'; });
+}
 function renderCal(){
   if(S.view==='week') S.view='planning';   // la vue Semaine est la grille d'inscription par cases
   { const vp=document.getElementById('vbPlanning'); if(vp) vp.style.display='none'; }
@@ -6234,11 +6240,13 @@ function renderCal(){
     if(dayPanelEl) dayPanelEl.style.display='none';
     if(muscuDayEl) muscuDayEl.style.display='none';
     renderPlanningGrid();
+    pgSyncNav();
   } else {
     document.getElementById('planningContainer')?.remove();
     document.getElementById('pgMultiBar')?.remove();
     document.getElementById('calContainer').innerHTML=S.view==='month'?renderMonth():renderWeek();
     if(S.view==='month') pgInitMonthStrip();
+    pgSyncNav();
   }
 }
 
@@ -7420,6 +7428,7 @@ function pgSetView(v){
     _pgView = 'cal';
   }
   renderPlanningGrid();
+  pgSyncNav();
 }
 function pcClampWeek(d){
   const lo = weekStart(START), hi = weekStart(END);
