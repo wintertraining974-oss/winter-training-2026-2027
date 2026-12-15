@@ -1079,7 +1079,7 @@ header .user-pill { color: #fff; }
         <!-- Édition des horaires de musculation (point 11) -->
         <div style="margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:12px">
           <h4 style="margin-bottom:6px;font-size:.82rem;font-weight:700">🕐 Horaires des créneaux de musculation</h4>
-          <p style="font-size:.75rem;color:var(--text3);margin-bottom:10px">Ajoute, renomme ou supprime les créneaux horaires (ex: "7h30-9h00"). Les 4 premiers créneaux comptent comme le matin, le reste comme l'après-midi (impression, planning).</p>
+          <p style="font-size:.75rem;color:var(--text3);margin-bottom:10px">Ajoute, renomme ou supprime les créneaux horaires (ex: "7h30-9h00"). <b>Coche plusieurs créneaux</b> pour les supprimer d'un coup, changer leur capacité, ou les bloquer / étiqueter (CRRCK, CLUB) sur un jour, une semaine, un mois ou toute la saison. Les 4 premiers créneaux comptent comme le matin, le reste comme l'après-midi (impression, planning).</p>
           <div id="adminMuscuHoursList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <input class="field" id="adminMuscuNewSlot" placeholder="ex: 18h00-19h30" style="flex:1;min-width:160px">
@@ -6969,16 +6969,105 @@ function renderKayakDaySlotsEditor(days){
 // Affiche les paramètres admin de chaque créneau muscu pour le jour sélectionné
 // Édition des horaires de musculation par l'admin (point 11) : S.muscuSlots est
 // maintenant configurable et persisté dans la même config Supabase que le reste.
+// ── Sélection multiple des créneaux de musculation : supprimer, changer la capacité, bloquer / étiqueter sur une période ──
+var MS_SEL = new Set(), MS_SCOPE = 'season', MS_CAPV = 8, MS_LABV = '';
+function msToggle(i, on){ const s=S.muscuSlots[i]; if(s===undefined) return; if(on) MS_SEL.add(s); else MS_SEL.delete(s); renderAdminMuscuHoursList(); }
+function msToggleAll(on){ MS_SEL = new Set(on ? S.muscuSlots : []); renderAdminMuscuHoursList(); }
+function msSelected(){ return S.muscuSlots.filter(x=>MS_SEL.has(x)); }
+// Dates concernées selon la portée choisie (jour / semaine / mois du jour sélectionné dans le calendrier, ou toute la saison)
+function msScopeDates(scope){
+  const out=[], sd=S.selectedDate;
+  const push=d=>{ if(!outOfRange(d)) out.push(dk(d)); };
+  if(scope==='season'){ for(let d=new Date(START); d<=END; d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)) push(d); }
+  else if(!sd) return [];
+  else if(scope==='day') push(sd);
+  else if(scope==='week'){ const w=weekStart(sd); for(let i=0;i<7;i++) push(new Date(w.getFullYear(),w.getMonth(),w.getDate()+i)); }
+  else if(scope==='month'){ const n=new Date(sd.getFullYear(),sd.getMonth()+1,0).getDate(); for(let i=1;i<=n;i++) push(new Date(sd.getFullYear(),sd.getMonth(),i)); }
+  return out;
+}
 function renderAdminMuscuHoursList(){
   const el = document.getElementById('adminMuscuHoursList');
   if(!el) return;
-  el.innerHTML = S.muscuSlots.map((slot,i)=>`
+  MS_SEL.forEach(x=>{ if(!S.muscuSlots.includes(x)) MS_SEL.delete(x); });
+  const n=MS_SEL.size, all=n>0 && n===S.muscuSlots.length, hasDay=!!S.selectedDate;
+  if(!hasDay && MS_SCOPE!=='season') MS_SCOPE='season';
+  const dis = n?'':'disabled';
+  const bar = `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;margin-bottom:6px">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;gap:6px;align-items:center;font-size:.78rem;font-weight:700;cursor:pointer"><input type="checkbox" ${all?'checked':''} onchange="msToggleAll(this.checked)"> Tout sélectionner</label>
+      <span style="font-size:.76rem;color:var(--text3)">${n} sélectionné(s)</span>
+      <button class="btn btn-sm" style="background:#dc2626;color:#fff;margin-left:auto" ${dis} onclick="msDeleteSel()">🗑 Supprimer la sélection</button>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:.78rem">
+      <b>Capacité</b> <input type="number" id="msCap" class="cap-input" min="1" max="50" value="${MS_CAPV}" style="width:64px" onchange="MS_CAPV=parseInt(this.value)||8">
+      <button class="btn btn-sm" ${dis} onclick="msCapSel()">Appliquer à la sélection</button>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:.78rem">
+      <b>Sur</b>
+      <select id="msScope" class="field" style="width:auto;font-size:.78rem;padding:4px 6px" onchange="MS_SCOPE=this.value">
+        <option value="day" ${MS_SCOPE==='day'?'selected':''} ${hasDay?'':'disabled'}>le jour sélectionné</option>
+        <option value="week" ${MS_SCOPE==='week'?'selected':''} ${hasDay?'':'disabled'}>la semaine du jour sélectionné</option>
+        <option value="month" ${MS_SCOPE==='month'?'selected':''} ${hasDay?'':'disabled'}>le mois du jour sélectionné</option>
+        <option value="season" ${MS_SCOPE==='season'?'selected':''}>toute la saison</option>
+      </select>
+      <button class="btn btn-sm" style="background:#dc2626;color:#fff" ${dis} onclick="msApplyDayParams('block')">🚫 Bloquer</button>
+      <button class="btn btn-sm" style="background:#16a34a;color:#fff" ${dis} onclick="msApplyDayParams('unblock')">🔓 Débloquer</button>
+      <select id="msLabel" class="field" style="width:auto;font-size:.78rem;padding:4px 6px" onchange="MS_LABV=this.value">
+        <option value="" ${!MS_LABV?'selected':''}>— Sans étiquette</option>
+        <option value="CRRCK" ${MS_LABV==='CRRCK'?'selected':''}>CRRCK</option>
+        <option value="CLUB" ${MS_LABV==='CLUB'?'selected':''}>CLUB</option>
+      </select>
+      <button class="btn btn-sm" ${dis} onclick="msApplyDayParams('label')">Appliquer l'étiquette</button>
+    </div>
+    ${hasDay?'':`<div style="font-size:.7rem;color:var(--text3)">Pour agir sur un jour, une semaine ou un mois, sélectionne d'abord un jour dans le calendrier.</div>`}
+  </div>`;
+  el.innerHTML = bar + S.muscuSlots.map((slot,i)=>`
     <div style="display:flex;gap:6px;align-items:center">
+      <input type="checkbox" ${MS_SEL.has(slot)?'checked':''} onchange="msToggle(${i},this.checked)" style="width:18px;height:18px;flex:none;cursor:pointer" title="Sélectionner">
       <span style="font-size:.72rem;color:var(--text3);width:60px">${i<4?'🌅 Matin':'🌇 Après-midi'}</span>
       <input class="field" style="flex:1;font-size:.8rem" value="${esc(slot)}"
         onchange="adminRenameMuscuSlot(${i}, this.value)">
       <button class="ath-btn del" title="Supprimer" onclick="adminDeleteMuscuSlot(${i})">✕</button>
     </div>`).join('');
+}
+async function msDeleteSel(){
+  if(!S.isAdmin) return;
+  const sel=msSelected(); if(!sel.length) return;
+  if(sel.length>=S.muscuSlots.length){ toast('Impossible de supprimer tous les créneaux : il en faut au moins un.','error'); return; }
+  let nIns=0; Object.keys(S.muscuData||{}).forEach(k=>sel.forEach(x=>{ nIns+=(((S.muscuData[k]||{})[x])||[]).length; }));
+  if(!confirm(`Supprimer ${sel.length} créneau(x) de musculation ?\n\n• ${sel.join('\n• ')}\n\nLa suppression s'applique à TOUS les jours.\n`+(nIns?`${nIns} inscription(s) déjà enregistrée(s) sur ces créneaux ne seront plus affichées (elles ne sont pas effacées de la base).`:'Aucune inscription enregistrée sur ces créneaux.'))) return;
+  S.muscuSlots = S.muscuSlots.filter(x=>!MS_SEL.has(x));
+  MS_SEL.clear();
+  await saveConfig();
+  render();
+  toast(`🗑️ ${sel.length} créneau(x) supprimé(s)`,'success');
+}
+async function msCapSel(){
+  if(!S.isAdmin) return;
+  const sel=msSelected(); if(!sel.length) return;
+  const v=Math.max(1,Math.min(50,parseInt((document.getElementById('msCap')||{}).value)||MS_CAPV||8)); MS_CAPV=v;
+  sel.forEach(x=>{ S.muscuCapacity[x]=v; });
+  await saveConfig();
+  render();
+  toast(`✅ Capacité ${v} appliquée à ${sel.length} créneau(x)`,'success');
+}
+async function msApplyDayParams(kind){
+  if(!S.isAdmin) return;
+  const sel=msSelected(); if(!sel.length){ toast('Sélectionne au moins un créneau.','error'); return; }
+  const scope=(document.getElementById('msScope')||{}).value||MS_SCOPE||'season'; MS_SCOPE=scope;
+  const lbl=(document.getElementById('msLabel')||{}).value||''; MS_LABV=lbl;
+  const dates=msScopeDates(scope);
+  if(!dates.length){ toast("Sélectionne d'abord un jour dans le calendrier pour cette portée.",'error'); return; }
+  const scopeTxt={day:'le jour sélectionné',week:'la semaine du jour sélectionné',month:'le mois du jour sélectionné',season:'toute la saison'}[scope];
+  const verb = kind==='block'?'Bloquer':kind==='unblock'?'Débloquer':(lbl?`Mettre l'étiquette ${lbl} sur`:"Retirer l'étiquette de");
+  if(!confirm(`${verb} :\n• ${sel.join('\n• ')}\n\nsur ${scopeTxt} (${dates.length} jour(s)) ?`)) return;
+  dates.forEach(k=>sel.forEach(x=>{
+    if(kind==='block') getMuscuSlotCfg(k,x).blocked=true;
+    else { const e=(S.muscuSlotConfig[k]||{})[x]; if(kind==='unblock'){ if(e) e.blocked=false; } else if(lbl || e){ getMuscuSlotCfg(k,x).label=lbl; } }
+  }));
+  await saveConfig();
+  render();
+  toast(`✅ ${sel.length} créneau(x) × ${dates.length} jour(s) mis à jour`,'success');
 }
 
 async function adminAddMuscuSlot(){
@@ -7242,8 +7331,7 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
-    ${(S.isAdmin||S.isAccueil)?'':`<button class="btn btn-sm" onclick="printPlanningGrid()">${L('🖨️ Imprimer la semaine (aperçu compact)','🖨️ Print week (compact preview)')}</button>
-    <button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="printWeekAttendance('${_pgActivity}')">🖨️ Feuilles d'émargement (semaine, lignes vides)</button>`}
+    <!-- Pas de boutons d'impression pour les personnes qui s'inscrivent : l'impression reste dans l'espace Impression (admin / accueil). -->
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#15803d;color:white" onclick="auditOpen()">🩺 ${L('Audit','Audit')}</button>`:''}
