@@ -178,22 +178,6 @@ select.field { min-width: 110px; cursor: pointer; }
 .qr-jump { display:block; text-align:center; font-size:.78rem; color: var(--text3); margin-top:14px; cursor:pointer; }
 .qr-jump:hover { color: var(--accent); }
 
-/* ── Agenda Google intégré (accueil) ── */
-.gcal-box { margin: 0 0 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface2); }
-.gcal-box > summary { cursor: pointer; padding: 10px 14px; font-size: .86rem; font-weight: 700; color: var(--text2); list-style: none; display: flex; align-items: center; justify-content: space-between; }
-.gcal-box > summary::-webkit-details-marker { display: none; }
-.gcal-box > summary::after { content: '▾'; color: var(--text3); transition: transform .15s; }
-.gcal-box[open] > summary::after { transform: rotate(180deg); }
-.gcal-body { padding: 0 12px 12px; }
-.gcal-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.gcal-seg { display: flex; gap: 4px; background: var(--white); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; }
-.gcal-seg button { border: none; background: transparent; padding: 6px 10px; border-radius: 6px; font-size: .78rem; font-weight: 700; color: var(--text3); cursor: pointer; }
-.gcal-seg button.active { background: var(--accent-light); color: var(--accent); }
-.gcal-frame { width: 100%; height: 560px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
-.gcal-note { font-size: .72rem; color: var(--text3); margin-top: 6px; line-height: 1.5; }
-.gcal-note a { color: var(--accent); text-decoration: none; font-weight: 600; margin-right: 10px; white-space: nowrap; }
-@media (max-width: 600px) { .gcal-frame { height: 480px; } }
-.auth-preview .gcal-frame { height: 500px; }
 .auth-preview .ap-cta { margin-top: 10px; }
 .qr-tabs { display: flex; gap: 6px; margin: 14px 0 4px; background: var(--surface2); border-radius: var(--radius-sm); padding: 3px; }
 .qr-tab { flex: 1; border: none; background: transparent; padding: 9px; border-radius: 6px; font-size: .84rem; font-weight: 700; color: var(--text3); cursor: pointer; transition: all .15s; }
@@ -791,24 +775,6 @@ header .user-pill { color: #fff; }
   </div>
   </div>
   <div class="auth-wrap auth-wrap-2">
-  <div class="auth-preview" id="authPreview" style="display:none !important">
-    <h3 id="gcalLoginTitle">📅 Prochaines séances</h3>
-    <p class="ap-sub" id="gcalLoginSub"></p>
-    <div class="gcal-controls">
-      <div class="gcal-seg" id="gcalLoginActSeg">
-        <button type="button" data-act="kayak" class="active"></button>
-        <button type="button" data-act="muscu"></button>
-      </div>
-      <div class="gcal-seg" id="gcalLoginModeSeg">
-        <button type="button" data-mode="AGENDA"></button>
-        <button type="button" data-mode="WEEK"></button>
-        <button type="button" data-mode="MONTH"></button>
-      </div>
-    </div>
-    <iframe class="gcal-frame" id="gcalLoginFrame" title="Agenda Google" loading="lazy" referrerpolicy="no-referrer"></iframe>
-    <p class="gcal-note" id="gcalLoginNote"></p>
-    <span class="ap-cta" id="gcalLoginCta"></span>
-  </div>
   <div class="wa-join-card">
     <h3 id="waJoinTitle">💬 Rejoindre le groupe WhatsApp</h3>
     <p class="wa-join-sub" id="waJoinSub">Scannez ce code avec l'appareil photo de WhatsApp pour recevoir les informations sur le planning.</p>
@@ -922,25 +888,6 @@ header .user-pill { color: #fff; }
     <h2 id="qrTitle">⚡ Quick registration</h2>
     <p class="qr-sub"><span id="qrSub"></span><a href="#calNavAnchor" class="qr-jump" id="qrJump" style="display:inline"></a></p>
 
-    <!-- Agenda Google intégré (lecture seule) -->
-    <details class="gcal-box" id="gcalBox">
-      <summary id="gcalSummary">📅 Agenda Google</summary>
-      <div class="gcal-body">
-        <div class="gcal-controls">
-          <div class="gcal-seg" id="gcalActSeg">
-            <button type="button" data-act="kayak" class="active"></button>
-            <button type="button" data-act="muscu"></button>
-          </div>
-          <div class="gcal-seg" id="gcalModeSeg">
-            <button type="button" data-mode="WEEK"></button>
-            <button type="button" data-mode="MONTH"></button>
-            <button type="button" data-mode="AGENDA"></button>
-          </div>
-        </div>
-        <iframe class="gcal-frame" id="gcalFrame" title="Agenda Google" loading="lazy" referrerpolicy="no-referrer"></iframe>
-        <p class="gcal-note" id="gcalNote"></p>
-      </div>
-    </details>
 
     <div class="qr-tabs" id="qrTabs">
       <button class="qr-tab active" id="qrTabKayak" onclick="mrSwitchActivity('kayak')"></button>
@@ -1762,8 +1709,8 @@ header .user-pill { color: #fff; }
       🌐 <a href="https://www.cnil.fr" target="_blank">www.cnil.fr</a> — 3, Place de Fontenoy, 75007 Paris</p>
 
       <h4 style="color:var(--accent);margin-top:16px">7. Data Deletion / Suppression des données</h4>
-      <p>You can request the deletion of your account and all associated data directly from your profile page.<br>
-      <em>Vous pouvez demander la suppression de votre compte et de toutes vos données depuis votre page de profil.</em></p>
+      <p>You can delete your account directly from your profile page. This erases your account and profile, your session registrations, your team, your training-camp period(s) in the schedule and the list of your athletes. Attendance tracking and invoicing records are kept by the administration for the legal accounting retention period.<br>
+      <em>Vous pouvez supprimer votre compte depuis votre page de profil. Cela efface votre compte et votre profil, vos inscriptions aux séances, votre team, votre (vos) période(s) de stage dans la frise et la liste de vos athlètes. Le suivi des présences et la facturation sont conservés par l'administration pendant la durée légale de conservation comptable.</em></p>
     </div>
     <div class="modal-actions" style="margin-top:16px">
       <button class="btn btn-primary" onclick="closeModal('privacyModal')">I understand / J'ai compris</button>
@@ -2118,118 +2065,6 @@ const TR = {
 };
 function t(k){ return TR[LANG][k] || k; }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// AGENDA GOOGLE INTÉGRÉ (page d'accueil + page de connexion)
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// ➜ Colle ici l'ID de chaque agenda (Google Agenda → Paramètres et partage → Intégrer l'agenda).
-// ➜ Chaque agenda doit être rendu PUBLIC (voir tous les détails) pour s'afficher ici.
-const GCAL = {
-  kayak: '32de6d63471a1dc183e4dea43b1c5ddcb6648a73a6cac54300db900cfeb7b868@group.calendar.google.com',
-  muscu: '1ce588d393133b02ec2de86b61391d892da6decd94ca8434f87effbd11caea1c@group.calendar.google.com',
-  tz: 'Indian/Reunion'
-};
-const GCAL_COLORS = { kayak: '#0B8043', muscu: '#039BE5' };
-const GCAL_TXT = {
-  fr: { summary:'📅 Agenda Google (créneaux et inscrits)', both:'Les deux', kayak:'🚣 Kayak', muscu:'🏋️ Muscu',
-        WEEK:'Semaine', MONTH:'Mois', AGENDA:'Liste',
-        note:'Lecture seule, mis à jour automatiquement à chaque inscription. 🔒 = créneau qui s\'ouvre quand le précédent est rempli.',
-        add:'➕ Ajouter à mon Google Agenda :',
-        loginTitle:'📅 Prochaines séances',
-        loginSub:'Un aperçu des créneaux à venir. Créez un compte ou connectez-vous pour réserver votre place.',
-        loginCta:'👉 Inscrivez-vous à gauche pour réserver votre place' },
-  en: { summary:'📅 Google Calendar (sessions and registrants)', both:'Both', kayak:'🚣 Kayak', muscu:'🏋️ Gym',
-        WEEK:'Week', MONTH:'Month', AGENDA:'List',
-        note:'Read-only, updated automatically with every registration. 🔒 = session that opens once the previous one is full.',
-        add:'➕ Add to my Google Calendar:',
-        loginTitle:'📅 Upcoming sessions',
-        loginSub:'A quick look at what is coming up. Create an account or log in to reserve your spot.',
-        loginCta:'👉 Sign up on the left to book your place' }
-};
-// Une entrée par emplacement : « gcal » = accueil (bloc repliable), « gcalLogin » = page de connexion
-const GCAL_INST = {
-  gcal:      { act: 'kayak', mode: (window.innerWidth < 700 ? 'AGENDA' : 'WEEK') },
-  gcalLogin: { act: 'kayak', mode: 'AGENDA' }
-};
-
-function gcalIds(){
-  const ok = id => id && !/COLLER/i.test(id);
-  const out = [];
-  if(ok(GCAL.kayak)) out.push(['kayak', GCAL.kayak]);
-  if(ok(GCAL.muscu)) out.push(['muscu', GCAL.muscu]);
-  return out;
-}
-
-function gcalUrl(p){
-  const st = GCAL_INST[p];
-  const sel = gcalIds().filter(([k]) => k === st.act);
-  let u = 'https://calendar.google.com/calendar/embed'
-    + '?ctz=' + encodeURIComponent(GCAL.tz)
-    + '&hl=' + (LANG === 'fr' ? 'fr' : 'en')
-    + '&wkst=2&mode=' + st.mode
-    + '&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0&showNav=1&showDate=1';
-  sel.forEach(([k, id]) => { u += '&src=' + encodeURIComponent(id) + '&color=' + encodeURIComponent(GCAL_COLORS[k]); });
-  return u;
-}
-
-function gcalLoad(p){
-  const box = document.getElementById(p + 'Box');   // n'existe que pour l'accueil (bloc repliable)
-  const fr  = document.getElementById(p + 'Frame');
-  if(!fr || (box && !box.open)) return;
-  const u = gcalUrl(p);
-  if(fr.getAttribute('src') !== u) fr.setAttribute('src', u);
-}
-
-function gcalApply(p){
-  const fr = document.getElementById(p + 'Frame');
-  if(!fr) return;
-  const st = GCAL_INST[p];
-  const ids = gcalIds();
-  const root = document.getElementById(p === 'gcal' ? 'gcalBox' : 'authPreview');
-  if(!ids.length){ if(root) root.style.display = 'none'; return; }
-  if(!ids.some(([k]) => k === st.act)) st.act = ids[0][0]; // activité sans agenda configuré → première disponible
-  const T = GCAL_TXT[LANG] || GCAL_TXT.fr;
-  const setTxt = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
-  if(p === 'gcal') setTxt('gcalSummary', T.summary);
-  else { setTxt('gcalLoginTitle', T.loginTitle); setTxt('gcalLoginSub', T.loginSub); setTxt('gcalLoginCta', T.loginCta); }
-  const actSeg = document.getElementById(p + 'ActSeg');
-  actSeg.style.display = ids.length > 1 ? '' : 'none';
-  actSeg.querySelectorAll('button').forEach(b => {
-    b.textContent = T[b.dataset.act];
-    b.classList.toggle('active', b.dataset.act === st.act);
-  });
-  document.getElementById(p + 'ModeSeg').querySelectorAll('button').forEach(b => {
-    b.textContent = T[b.dataset.mode];
-    b.classList.toggle('active', b.dataset.mode === st.mode);
-  });
-  // Liens « ajouter à mon Google Agenda » (identifiant encodé en base64 sans « = »)
-  const links = ids.map(([k, id]) =>
-    '<a target="_blank" rel="noopener" href="https://calendar.google.com/calendar/u/0?cid=' +
-    encodeURIComponent(btoa(id).replace(/=+$/, '')) + '">' + T[k] + '</a>').join('');
-  const note = document.getElementById(p + 'Note');
-  if(note) note.innerHTML = T.note + '<br>' + T.add + ' ' + links;
-  gcalLoad(p);
-}
-
-function gcalApplyLang(){ Object.keys(GCAL_INST).forEach(gcalApply); }
-
-function gcalInit(){
-  Object.keys(GCAL_INST).forEach(p => {
-    if(!document.getElementById(p + 'Frame')) return;
-    const box = document.getElementById(p + 'Box');
-    if(box) box.addEventListener('toggle', () => gcalLoad(p)); // accueil : chargé à l'ouverture seulement
-    document.getElementById(p + 'ActSeg').addEventListener('click', e => {
-      const b = e.target.closest('button'); if(!b) return;
-      GCAL_INST[p].act = b.dataset.act; gcalApply(p);
-    });
-    document.getElementById(p + 'ModeSeg').addEventListener('click', e => {
-      const b = e.target.closest('button'); if(!b) return;
-      GCAL_INST[p].mode = b.dataset.mode; gcalApply(p);
-    });
-  });
-  gcalApplyLang();
-}
-if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', gcalInit);
-else gcalInit();
 
 // ── Bandeau « Nouvelle saison » (page de connexion) ──
 const SEVI_TXT = {
@@ -2292,7 +2127,6 @@ function applyI18n(){
   renderDcMiniCal();
   if(S.page==='team'){ renderMyTeam(); renderTeamPage(); }
   if(S.isAdmin) renderAdminTeams();
-  if(typeof gcalApplyLang==='function') gcalApplyLang();
   if(typeof seviHeroApply==='function') seviHeroApply();
 }
 
@@ -4380,7 +4214,15 @@ function admTeamOpen(id){
   renderAdminTeams();
   document.getElementById('adminAllTeamsList')?.scrollIntoView({block:'start',behavior:'smooth'});
 }
-function admTeamBubblesHtml(){
+function rgpdUnlinkedBanner(){
+  const un=(S.teams||[]).filter(tm=>!tm.owner_user_id && !(tm.managers||[]).some(mg=>mg.status==='approved' && mg.user_id));
+  if(!un.length) return '';
+  return `<div style="border:1.5px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:.82rem">
+    ⚠️ <b>${un.length} team(s) non rattachée(s) à un compte</b> : si la personne supprime son compte, ces données (team, frise, athlètes) ne pourront pas être supprimées automatiquement. Ouvre la team et choisis le compte propriétaire.<br>
+    <span style="color:var(--text2)">${un.map(tm=>esc(tm.name||'?')).join(' · ')}</span></div>`;
+}
+function admTeamBubblesHtml(){ return rgpdUnlinkedBanner() + _admTeamBubblesHtml0(); }
+function _admTeamBubblesHtml0(){
   const LOC = LOCALE();
   const list = [...S.teams].sort((a,b)=>(a.name||'').localeCompare(b.name||'',LOC));
   return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">` + list.map(tm=>{
@@ -11754,26 +11596,43 @@ function openPrivacyPolicy(){
 }
 
 async function requestDataDeletion(){
+  if(!S.session) return;
+  if(S.isAdmin){
+    toast('Les comptes administrateurs ne se suppriment pas depuis l\'application : contacte la DPO. / Admin accounts cannot be deleted from the app: contact the DPO.','error');
+    return;
+  }
   const confirmed = confirm(
-    'Are you sure you want to delete your account and all your personal data?\n\n' +
-    'Êtes-vous sûr(e) de vouloir supprimer votre compte et toutes vos données personnelles ?\n\n' +
-    'This action is irreversible. / Cette action est irréversible.'
+    'Supprimer définitivement votre compte et vos données ?\n\n' +
+    'Seront supprimés : votre compte et votre profil, vos inscriptions aux séances, votre team, votre (vos) période(s) de stage dans la frise et la liste de vos athlètes.\n' +
+    'Le suivi des présences et la facturation restent conservés par l\'administration (obligations comptables).\n\n' +
+    'Delete your account and data for good?\n' +
+    'Deleted: your account and profile, your session registrations, your team, your training-camp period(s) and your athletes list.\n' +
+    'Attendance tracking and invoicing are kept by the administration (accounting obligations).\n\n' +
+    'Cette action est irréversible. / This action is irreversible.'
   );
   if(!confirmed) return;
+  const who = { nom: S.profile?.full_name||'', email: S.session.user.email };
+  const notifyAdmin = (extra) => fetch(`${SUPABASE_URL}/functions/v1/notify-registration`,{
+    method:'POST',
+    headers:{'Authorization':`Bearer ${SUPABASE_KEY}`,'Content-Type':'application/json'},
+    body: JSON.stringify({ type:'DATA_DELETION', record:{ ...who, ...(extra||{}) }})
+  }).catch(()=>{});
   try {
-    // 1) Supprimer toutes les inscriptions de l'utilisateur
-    await sb.from('inscriptions').delete().eq('user_id', S.session.user.id);
-    // 2) Supprimer le profil
-    await sb.from('profiles').delete().eq('id', S.session.user.id);
-    // 3) Notifier l'admin
-    await fetch(`${SUPABASE_URL}/functions/v1/notify-registration`,{
-      method:'POST',
-      headers:{'Authorization':`Bearer ${SUPABASE_KEY}`,'Content-Type':'application/json'},
-      body: JSON.stringify({ type:'DATA_DELETION', record:{ nom: S.profile?.full_name||'', email: S.session.user.email }})
-    }).catch(()=>{});
-    // 4) Déconnexion (le compte auth reste, l'admin peut le purger manuellement via Supabase)
-    toast('Your data has been deleted. Logging out...', 'success');
-    setTimeout(()=>logout(), 2000);
+    // Suppression en cascade côté serveur : compte + inscriptions + team + frise + athlètes (voir rgpd_suppression_compte.sql)
+    const { data, error } = await sb.rpc('delete_my_account');
+    if(error){
+      const missing = /could not find the function|does not exist|PGRST202|schema cache/i.test((error.message||'')+' '+(error.code||''));
+      if(missing){
+        await notifyAdmin({ demande:'suppression à traiter manuellement (fonction serveur non installée)' });
+        toast('⚠️ La suppression automatique n\'est pas encore activée sur le serveur. Ta demande a été transmise à l\'administrateur / DPO : rien n\'a été supprimé pour l\'instant.','error');
+      } else {
+        toast('⚠️ Suppression impossible : '+(error.message||error)+' — contacte nelly.tornare@cinor.re','error');
+      }
+      return;
+    }
+    await notifyAdmin({ demande:'suppression effectuée', resultat:data||null });
+    toast('Your data has been deleted. Logging out... / Vos données ont été supprimées. Déconnexion…', 'success');
+    setTimeout(async()=>{ try{ await sb.auth.signOut({ scope:'local' }); }catch(e){} location.reload(); }, 2000);
   } catch(e){
     toast('Error during deletion. Please contact nelly.tornare@cinor.re', 'error');
   }
