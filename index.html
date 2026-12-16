@@ -10972,11 +10972,69 @@ function renderPrintPage(){
     <div style="border:1px solid var(--border);border-radius:10px;padding:12px">
       <b>🗓️ Un jour</b>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
-        <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value">
+        <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value;renderPrintPage()">
         <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ Feuilles d'émargement (jour)</button>
+      </div>
+    </div>
+    <div style="border:2px solid #0f766e;border-radius:10px;padding:12px;margin-top:12px">
+      <b>🏋️ Fitness — feuille de présence (créneaux d'1 h, 10 places)</b>
+      <p style="font-size:.78rem;color:var(--text3);margin:4px 0 8px">Jour et date en grand · colonnes Nom, Prénom, Groupe · <b>recto = matin (8h→12h)</b>, <b>verso = après-midi (13h→17h)</b> : une feuille recto-verso par jour. Imprime en « recto verso, bord long ».</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuDay()">🖨️ Le jour choisi ci-dessus (${esc(fmtDMY(PR.day))})</button>
+        <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuWeek()">🖨️ La semaine affichée (${f(PR.week)} → ${f(we)})</button>
       </div>
     </div>`;
 }
+
+// ── Fitness : feuille de présence par jour, créneaux d'1 h, 10 places (Nom · Prénom · Groupe) ─────────
+// Une feuille A4 portrait par demi-journée : recto = matin (8h→12h), verso = après-midi (13h→17h).
+var MU_AM=['8h-9h','9h-10h','10h-11h','11h-12h'], MU_PM=['13h-14h','14h-15h','15h-16h','16h-17h'];
+function muPagesForDay(dateK){
+  const d=parseDate(dateK);
+  if(isClosed(d) || outOfRange(d)) return [];
+  const dow=d.toLocaleDateString(LOCALE(),{weekday:'long'}).toUpperCase();
+  const dstr=fmtDMY(dateK);
+  const block=sl=>{
+    let rows=''; for(let i=1;i<=10;i++) rows+=`<tr><td class="mu-n">${i}</td><td></td><td></td><td></td><td></td></tr>`;
+    return `<div class="mu-blk"><div class="mu-slot"><span>🕐 ${esc(sl)}</span><span class="mu-tot">${L('Total personnes','Total people')} : ________</span></div>
+      <table class="mu-t"><thead><tr><th class="mu-n">N°</th><th>${L('NOM','LAST NAME')}</th><th>${L('PRÉNOMS','FIRST NAMES')}</th><th>${L('GROUPE','GROUP')}</th><th class="mu-nb">${L('NB PERS.','NB PEOPLE')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  };
+  const page=(slots,half,side)=>`<div class="mu-page">
+    <div class="mu-head"><div class="mu-day">${esc(dow)}</div><div class="mu-date">${esc(dstr)}</div>
+      <div class="mu-half">🏋️ FITNESS<br>${half}<small>${side}</small></div></div>
+    ${slots.map(block).join('')}</div>`;
+  return [ page(MU_AM,'🌅 '+L('MATIN','MORNING'),L('recto','front')), page(MU_PM,'🌇 '+L('APRÈS-MIDI','AFTERNOON'),L('verso','back')) ];
+}
+function printMuscuSheets(days){
+  let pages=[]; days.forEach(k=>{ pages=pages.concat(muPagesForDay(k)); });
+  if(!pages.length){ toast('Aucun jour ouvert à imprimer.','error'); return; }
+  document.getElementById('printArea').innerHTML=pages.join('');
+  const st=document.createElement('style'); st.id='muPrintStyle';
+  st.textContent=`@page{size:A4 portrait;margin:8mm} @media print{
+    #printArea{padding:0 !important}
+    #printArea .mu-page{height:279mm;overflow:hidden;padding-right:1mm;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif !important}
+    #printArea .mu-page:last-child{page-break-after:auto;break-after:auto}
+    #printArea .mu-page *{font-family:Arial,Helvetica,sans-serif !important;line-height:1.1 !important;box-sizing:border-box}
+    #printArea .mu-head{display:flex;align-items:center;gap:6mm;height:21mm;border-bottom:2.5px solid #000;margin-bottom:2mm}
+    #printArea .mu-day{font-size:30pt !important;font-weight:900 !important;letter-spacing:1px}
+    #printArea .mu-date{font-size:28pt !important;font-weight:800 !important;background:#000;color:#fff;padding:1mm 4mm;border-radius:2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #printArea .mu-half{margin-left:auto;text-align:right;font-size:13pt !important;font-weight:800 !important}
+    #printArea .mu-half small{display:block;font-size:9pt !important;font-weight:600 !important;color:#444}
+    #printArea .mu-blk{height:63mm}
+    #printArea .mu-slot{display:flex;justify-content:space-between;height:7mm;line-height:7mm !important;font-size:12pt !important;font-weight:800 !important;background:#e5e7eb;padding:0 2mm;border:1px solid #000;border-bottom:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #printArea .mu-t{width:100%;border-collapse:collapse;table-layout:fixed}
+    #printArea .mu-t th{height:5mm;font-size:8pt !important;font-weight:800 !important;border:1px solid #000;text-align:left;padding:0 1.5mm}
+    #printArea .mu-t td{height:5.1mm;border:1px solid #000;font-size:9pt !important;padding:0 1.5mm}
+    #printArea .mu-t .mu-n{width:9mm;text-align:center;padding:0;color:#555}
+    #printArea .mu-tot{font-size:10pt !important;font-weight:700 !important}
+    #printArea .mu-t th:nth-child(2){width:40mm} #printArea .mu-t th:nth-child(3){width:64mm} #printArea .mu-t th:nth-child(4){width:50mm} #printArea .mu-t .mu-nb{width:21mm;text-align:center}
+  }`;
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
+}
+function prPrintMuscuDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } printMuscuSheets([PR.day]); }
+function prPrintMuscuWeek(){ const ds=[]; for(let i=0;i<7;i++){ const d=new Date(PR.week); d.setDate(d.getDate()+i); ds.push(dk(d)); } printMuscuSheets(ds); }
 function prSetAct(a){ PR.act=a; renderPrintPage(); }
 function prShift(n){ PR.week=new Date(PR.week); PR.week.setDate(PR.week.getDate()+7*n); renderPrintPage(); }
 function prPrintWeekOverview(){ printWeekOverview(PR.week); }
