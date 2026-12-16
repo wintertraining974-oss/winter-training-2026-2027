@@ -7331,6 +7331,7 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
+    ${(S.isAdmin||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
     <!-- Pas de boutons d'impression pour les personnes qui s'inscrivent : l'impression reste dans l'espace Impression (admin / accueil). -->
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${S.isAdmin?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
@@ -10602,6 +10603,209 @@ function attendancePagesForDay(dateK, act){
   ];
 }
 // Lance l'impression des pages en PORTRAIT (le style @page est retiré après l'impression)
+
+// ══════════════════════════════════════════════════════════════
+//  📊 Effectifs : total de personnes par jour et par créneau (Kayak slalom · Kayak Cross · Fitness)
+// ══════════════════════════════════════════════════════════════
+var EFF = { start:null, all:false, tab:'insc', att:null, attErr:'' };
+function effMonday(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return x; }
+function effDayKeys(){
+  if(EFF.all){
+    const ks=new Set([...Object.keys(S.data||{}),...Object.keys(S.muscuData||{}),...((EFF.att||[]).map(r=>r.date))]);
+    return [...ks].filter(k=>EFF.tab==='insc' ? effDayStats(k).total>0 : (effDayStats(k).total>0 || effAttDay(k).n>0)).sort();
+  }
+  const out=[]; for(let i=0;i<7;i++){ const d=new Date(EFF.start); d.setDate(d.getDate()+i); out.push(dk(d)); }
+  return out;
+}
+function effDayStats(k){
+  const slots={}, who=new Set();
+  const row=sl=>slots[sl]||(slots[sl]={ slot:sl, sl:0, kx:0, mu:0 });
+  Object.keys((S.data&&S.data[k])||{}).forEach(sl=>{
+    (S.data[k][sl]||[]).forEach(a=>{
+      const r=row(sl), kx = isMixedSlot(k,sl) ? a.discipline==='kx' : isKayakCross(k,sl);
+      if(kx) r.kx++; else r.sl++;
+      who.add((a.name||'').trim().toLowerCase());
+    });
+  });
+  Object.keys((S.muscuData&&S.muscuData[k])||{}).forEach(sl=>{
+    (S.muscuData[k][sl]||[]).forEach(a=>{ row(sl).mu++; who.add((a.name||'').trim().toLowerCase()); });
+  });
+  const rows=Object.values(slots).filter(r=>r.sl+r.kx+r.mu>0).sort((a,b)=>slotStartMinutes(a.slot)-slotStartMinutes(b.slot)||a.slot.localeCompare(b.slot));
+  const sum=f=>rows.reduce((n,r)=>n+r[f],0);
+  who.delete('');
+  return { rows, sl:sum('sl'), kx:sum('kx'), mu:sum('mu'), total:sum('sl')+sum('kx')+sum('mu'), people:who.size };
+}
+function effSlotTableHtml(print){
+  const keys=effDayKeys();
+  const th=`padding:5px 8px;text-align:center;border:1px solid #cbd5e1;background:#f1f5f9;font-size:.76rem`;
+  const td=`padding:4px 8px;text-align:center;border:1px solid #e2e8f0;font-size:.82rem`;
+  let g={sl:0,kx:0,mu:0,total:0}, h='';
+  keys.forEach(k=>{
+    const st=effDayStats(k); g.sl+=st.sl; g.kx+=st.kx; g.mu+=st.mu; g.total+=st.total;
+    const d=parseDate(k);
+    const lab=d.toLocaleDateString(LOCALE(),{weekday:'long'})+' '+fmtDMY(k);
+    h+=`<div class="eff-day" style="margin:0 0 12px;${print?'break-inside:avoid;':''}">
+      <div style="font-weight:800;font-size:.9rem;text-transform:capitalize;margin-bottom:3px">${esc(lab)}${st.total?` <span style="font-weight:600;color:#475569;font-size:.78rem">· ${st.people} ${L('personne(s) différente(s)','different people')}</span>`:''}</div>`;
+    if(!st.rows.length){ h+=`<div style="color:#94a3b8;font-size:.8rem">${L('Aucune inscription','No registration')}</div></div>`; return; }
+    h+=`<table class="eff-t" style="border-collapse:collapse;width:100%"><thead><tr>
+      <th style="${th};text-align:left">${L('Créneau','Slot')}</th><th style="${th}">🚣 Slalom</th><th style="${th}">🏄 Kayak Cross</th><th style="${th}">🏋️ Muscu</th><th style="${th}">Total</th></tr></thead><tbody>`;
+    st.rows.forEach(r=>{ h+=`<tr><td style="${td};text-align:left;font-weight:600">${esc(r.slot)}</td><td style="${td}">${r.sl||'–'}</td><td style="${td}">${r.kx||'–'}</td><td style="${td}">${r.mu||'–'}</td><td style="${td};font-weight:700">${r.sl+r.kx+r.mu}</td></tr>`; });
+    h+=`<tr style="background:#eef2ff;font-weight:800"><td style="${td};text-align:left">${L('Total jour','Day total')}</td><td style="${td}">${st.sl}</td><td style="${td}">${st.kx}</td><td style="${td}">${st.mu}</td><td style="${td}">${st.total}</td></tr></tbody></table></div>`;
+  });
+  h+=`<div style="margin-top:6px;padding:8px 10px;border:2px solid #4f46e5;border-radius:8px;font-weight:800;font-size:.9rem;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between">
+    <span>${L('TOTAL de la période','PERIOD TOTAL')}</span><span>🚣 ${g.sl}</span><span>🏄 ${g.kx}</span><span>🏋️ ${g.mu}</span><span>= ${g.total} ${L('inscriptions','registrations')}</span></div>`;
+  return h;
+}
+
+// ── Suivi (présences réelles) vs inscriptions ─────────────────────────────────
+var EFF_CATS=[['kayak','Kayak matin'],['kayak_pm','Kayak après-midi'],['kayak_cross','Kayak Cross matin'],['kayak_cross_pm','Kayak Cross après-midi'],['muscu','Musculation']];
+async function effLoadAtt(){
+  EFF.attErr=''; const all=[];
+  try{
+    for(let from=0;;from+=1000){
+      const { data, error } = await sb.from('attendance').select('athlete_name,date,type,team_id').range(from,from+999);
+      if(error){ EFF.attErr=error.message; break; }
+      all.push(...(data||[])); if(!data||data.length<1000) break;
+    }
+  }catch(e){ EFF.attErr=String(e.message||e); }
+  EFF.att = EFF.attErr ? [] : all;
+  EFF._attIdx=null; effRender();
+}
+function effAttDay(k){
+  if(!EFF._attIdx){
+    EFF._attIdx={};
+    (EFF.att||[]).forEach(r=>{
+      if(!EFF_CATS.some(c=>c[0]===r.type)) return;          // les lignes « location » ne sont pas des présences
+      const d=EFF._attIdx[r.date]||(EFF._attIdx[r.date]={});
+      const m=d[r.type]||(d[r.type]=new Map());
+      const key=(r.athlete_name||'').trim().toLowerCase(); if(key && !m.has(key)) m.set(key,(r.athlete_name||'').trim());
+    });
+  }
+  const d=EFF._attIdx[k]||{}; let n=0; EFF_CATS.forEach(c=>{ n+=(d[c[0]]?d[c[0]].size:0); });
+  return { cats:d, n };
+}
+function effInscDay(k){
+  const cats={}; const add=(c,a)=>{ const m=cats[c]||(cats[c]=new Map()); const key=(a.name||'').trim().toLowerCase(); if(key&&!m.has(key)) m.set(key,(a.name||'').trim()); };
+  Object.keys((S.data&&S.data[k])||{}).forEach(sl=>{
+    const pm=slotStartMinutes(sl)>=720;
+    (S.data[k][sl]||[]).forEach(a=>{
+      const kx = isMixedSlot(k,sl) ? a.discipline==='kx' : isKayakCross(k,sl);
+      add(kx?(pm?'kayak_cross_pm':'kayak_cross'):(pm?'kayak_pm':'kayak'), a);
+    });
+  });
+  Object.keys((S.muscuData&&S.muscuData[k])||{}).forEach(sl=>{ (S.muscuData[k][sl]||[]).forEach(a=>add('muscu',a)); });
+  let n=0; EFF_CATS.forEach(c=>{ n+=(cats[c[0]]?cats[c[0]].size:0); });
+  return { cats, n };
+}
+function effCmpTableHtml(print){
+  const keys=effDayKeys(), tab=EFF.tab;
+  if(EFF.att===null) return `<p style="color:var(--text3)">⏳ ${L('Chargement du suivi…','Loading attendance…')}</p>`;
+  const th=`padding:5px 8px;text-align:center;border:1px solid #cbd5e1;background:#f1f5f9;font-size:.76rem`;
+  const td=`padding:4px 8px;text-align:center;border:1px solid #e2e8f0;font-size:.82rem`;
+  const sz=m=>m?m.size:0;
+  let G={i:0,s:0}, h=EFF.attErr?`<p style="color:#b91c1c;font-size:.8rem">⚠️ ${L('Suivi non lisible','Attendance not readable')} : ${esc(EFF.attErr)}</p>`:'';
+  keys.forEach(k=>{
+    const I=effInscDay(k), A=effAttDay(k);
+    if(tab==='suivi' ? !A.n : (!I.n && !A.n)) return;
+    G.i+=I.n; G.s+=A.n;
+    const d=parseDate(k), lab=d.toLocaleDateString(LOCALE(),{weekday:'long'})+' '+fmtDMY(k);
+    h+=`<div class="eff-day" style="margin:0 0 12px;${print?'break-inside:avoid;':''}"><div style="font-weight:800;font-size:.9rem;text-transform:capitalize;margin-bottom:3px">${esc(lab)}</div>
+      <table class="eff-t" style="border-collapse:collapse;width:100%"><thead><tr><th style="${th};text-align:left">${L('Séance','Session')}</th>
+      ${tab!=='suivi'?`<th style="${th}">${L('Inscrits','Registered')}</th>`:''}${tab!=='insc'?`<th style="${th}">${L('Suivi (présents)','Attendance')}</th>`:''}${tab==='diff'?`<th style="${th}">${L('Écart','Gap')}</th>`:''}</tr></thead><tbody>`;
+    let rowsHtml='', names='';
+    EFF_CATS.forEach(([key,label])=>{
+      const im=I.cats[key], am=A.cats[key], ni=sz(im), na=sz(am);
+      if(!ni&&!na) return;
+      if(tab==='suivi' && !na) return;
+      const gap=na-ni, col=gap===0?'#16a34a':(gap<0?'#dc2626':'#d97706');
+      rowsHtml+=`<tr><td style="${td};text-align:left;font-weight:600">${esc(label)}</td>${tab!=='suivi'?`<td style="${td}">${ni}</td>`:''}${tab!=='insc'?`<td style="${td}">${na}</td>`:''}${tab==='diff'?`<td style="${td};font-weight:800;color:${col}">${gap>0?'+':''}${gap}</td>`:''}</tr>`;
+      if(tab==='diff' && gap!==0 || (tab==='diff' && im && am)){
+        const noShow=[...(im||new Map())].filter(([n])=>!(am&&am.has(n))).map(x=>x[1]);
+        const extra=[...(am||new Map())].filter(([n])=>!(im&&im.has(n))).map(x=>x[1]);
+        if(noShow.length||extra.length) names+=`<div style="font-size:.76rem;margin:2px 0 2px 4px"><b>${esc(label)}</b>${noShow.length?` — <span style="color:#dc2626">${L('inscrits non pointés','registered, not checked')} (${noShow.length}) : ${esc(noShow.join(', '))}</span>`:''}${extra.length?` — <span style="color:#d97706">${L('pointés non inscrits','checked, not registered')} (${extra.length}) : ${esc(extra.join(', '))}</span>`:''}</div>`;
+      }
+    });
+    const gt=A.n-I.n;
+    rowsHtml+=`<tr style="background:#eef2ff;font-weight:800"><td style="${td};text-align:left">${L('Total jour','Day total')}</td>${tab!=='suivi'?`<td style="${td}">${I.n}</td>`:''}${tab!=='insc'?`<td style="${td}">${A.n}</td>`:''}${tab==='diff'?`<td style="${td};color:${gt===0?'#16a34a':(gt<0?'#dc2626':'#d97706')}">${gt>0?'+':''}${gt}</td>`:''}</tr>`;
+    h+=rowsHtml+`</tbody></table>${names}</div>`;
+  });
+  if(!G.i && !G.s) h+=`<p style="color:#94a3b8">${L('Aucune donnée sur cette période.','No data for this period.')}</p>`;
+  else h+=`<div style="margin-top:6px;padding:8px 10px;border:2px solid #4f46e5;border-radius:8px;font-weight:800;font-size:.9rem;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between"><span>${L('TOTAL de la période','PERIOD TOTAL')}</span>${tab!=='suivi'?`<span>${L('Inscrits','Registered')} : ${G.i}</span>`:''}${tab!=='insc'?`<span>${L('Suivi','Attendance')} : ${G.s}</span>`:''}${tab==='diff'?`<span>${L('Écart','Gap')} : ${G.s-G.i>0?'+':''}${G.s-G.i}</span>`:''}</div>`;
+  return h;
+}
+function effTableHtml(print){ return EFF.tab==='insc' ? effSlotTableHtml(print) : effCmpTableHtml(print); }
+function effTab(t){ EFF.tab=t; effRender(); }
+function effRangeLabel(){
+  if(EFF.all) return L('Toute la saison','Whole season');
+  const e=new Date(EFF.start); e.setDate(e.getDate()+6);
+  return fmtDMY(dk(EFF.start))+' → '+fmtDMY(dk(e));
+}
+function effRender(){
+  const o=document.getElementById('effOv'); if(!o) return;
+  o.querySelector('#effBody').innerHTML=effTableHtml(false);
+  o.querySelector('#effRange').textContent=effRangeLabel();
+  const tb=(k,t)=>`<button class="btn btn-sm${EFF.tab===k?' btn-primary':''}" onclick="effTab('${k}')">${t}</button>`;
+  o.querySelector('#effTabs').innerHTML=tb('insc','📝 '+L('Inscriptions','Registrations'))+tb('suivi','✅ '+L('Suivi (présences)','Attendance'))+tb('diff','↔ '+L('Écart (suivi − inscrits)','Gap (attendance − registered)'))+`<button class="btn btn-sm" title="${esc(L('Recharger le suivi','Reload attendance'))}" onclick="EFF.att=null;effRender();effLoadAtt()">↻</button>`;
+}
+function effShift(n){ EFF.all=false; EFF.start.setDate(EFF.start.getDate()+7*n); effRender(); }
+function effToday(){ EFF.all=false; EFF.start=effMonday(new Date()); effRender(); }
+function effAll(){ EFF.all=true; effRender(); }
+function effClose(){ document.getElementById('effOv')?.remove(); }
+function effOpen(){
+  effClose();
+  if(!EFF.start) EFF.start=effMonday(new Date());
+  const o=document.createElement('div'); o.id='effOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto';
+  o.onclick=ev=>{ if(ev.target===o) effClose(); };
+  o.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:12px;max-width:780px;width:100%;padding:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <h3 style="margin:0">📊 ${L('Effectifs par jour et par créneau','Headcount per day and slot')}</h3>
+      <button class="btn btn-sm" onclick="effClose()">✕ ${L('Fermer','Close')}</button></div>
+    <div id="effTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <button class="btn btn-sm" onclick="effShift(-1)">←</button>
+      <b id="effRange" style="min-width:170px;text-align:center"></b>
+      <button class="btn btn-sm" onclick="effShift(1)">→</button>
+      <button class="btn btn-sm" onclick="effToday()">📍 ${L('Cette semaine','This week')}</button>
+      <button class="btn btn-sm" onclick="effAll()">${L('Toute la saison','Whole season')}</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-sm" onclick="effCopy()">📋 ${L('Copier','Copy')}</button>
+      <button class="btn btn-sm btn-primary" onclick="effPrint()">🖨 ${L('Imprimer','Print')}</button>
+    </div>
+    <div id="effBody"></div>
+    <p style="font-size:.72rem;color:var(--text3);margin:8px 0 0">${L('Les séances Kayak Cross comptent en « Kayak Cross » ; dans une séance mixte, chaque personne est comptée selon sa discipline. « Personnes différentes » : une personne présente sur plusieurs créneaux le même jour n\'est comptée qu\'une fois.','Kayak Cross sessions count as “Kayak Cross”; in a mixed session each person is counted by discipline. “Different people” counts someone on several slots the same day once.')}</p>
+  </div>`;
+  document.body.appendChild(o);
+  effRender();
+  if(EFF.att===null) effLoadAtt();
+}
+function effCopy(){
+  if(EFF.tab!=='insc'){
+    if(EFF.att===null){ toast('Suivi en cours de chargement…','info'); return; }
+    const hd=['Date','Séance','Inscrits','Suivi','Écart']; const ln=[hd.join('\t')];
+    effDayKeys().forEach(k=>{ const I=effInscDay(k), A=effAttDay(k);
+      EFF_CATS.forEach(([key,label])=>{ const ni=I.cats[key]?I.cats[key].size:0, na=A.cats[key]?A.cats[key].size:0; if(ni||na) ln.push([fmtDMY(k),label,ni,na,na-ni].join('\t')); });
+      if(I.n||A.n) ln.push([fmtDMY(k),'TOTAL JOUR',I.n,A.n,A.n-I.n].join('\t')); });
+    const txt=ln.join('\n');
+    (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('📋 Copié (collable dans Excel)','success')).catch(()=>toast('Copie impossible','error'));
+    return;
+  }
+  const lines=[['Date','Créneau','Slalom','Kayak Cross','Muscu','Total'].join('\t')];
+  effDayKeys().forEach(k=>{ const st=effDayStats(k);
+    st.rows.forEach(r=>lines.push([fmtDMY(k),r.slot,r.sl,r.kx,r.mu,r.sl+r.kx+r.mu].join('\t')));
+    if(st.rows.length) lines.push([fmtDMY(k),'TOTAL JOUR',st.sl,st.kx,st.mu,st.total].join('\t')); });
+  const txt=lines.join('\n');
+  (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('📋 Copié (collable dans Excel)','success')).catch(()=>{
+    const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('📋 Copié','success'); }catch(e){ toast('Copie impossible','error'); } ta.remove(); });
+}
+function effPrint(){
+  document.getElementById('printArea').innerHTML=`<div style="font-weight:800;font-size:1.2rem;margin-bottom:2px">📊 ${L('Effectifs par jour et par créneau','Headcount per day and slot')}</div><div style="margin-bottom:10px;color:#475569">${esc(effRangeLabel())}</div>`+effTableHtml(true);
+  const st=document.createElement('style'); st.id='effPrintStyle';
+  st.textContent='@page{size:A4 portrait;margin:10mm} @media print{#printArea .eff-t td,#printArea .eff-t th{font-size:10pt !important;padding:3px 6px !important} #printArea .eff-day div{font-size:10.5pt !important}}';
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
+}
 function printAttendancePages(pages){
   if(!pages.length){ toast('Aucune séance ouverte à imprimer (séances bloquées ignorées).','error'); return; }
   document.getElementById('printArea').innerHTML = pages.join('');
