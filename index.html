@@ -9739,67 +9739,6 @@ function pgSetActivity(act){
   renderPlanningGrid();
 }
 
-function printPlanningGrid(baseDate){
-  const ws = weekStart(baseDate || S.currentDate);
-  const months = t('months');
-  const we = new Date(ws); we.setDate(ws.getDate()+6);
-  const weekLabel = `${fmtDt(ws)} – ${fmtDt(we)}`;
-  const isKayak = _pgActivity==='kayak';
-  const days=[];
-  for(let i=0;i<7;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);days.push(d);}
-  const getSlots=(k)=>isKayak?allSlots(k):S.muscuSlots;
-  const allSlotLabels=new Set();
-  days.forEach(d=>getSlots(dk(d)).forEach(s=>allSlotLabels.add(s)));
-  const slotRows=[...allSlotLabels].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b));
-  const dowLabels=[1,2,3,4,5,6,0].map(i=>t('dowNames')[i]);
-
-  let html=`<html><head><title>Planning ${weekLabel}</title><style>
-  body{font-family:Arial,sans-serif;font-size:10px;margin:20px}
-  h2{font-size:13px;margin-bottom:4px}
-  table{width:100%;border-collapse:collapse;margin-top:8px}
-  th{background:${isKayak?'#1d4ed8':'#0d9488'};color:white;padding:5px 4px;font-size:9px;text-align:center}
-  th:first-child{background:#0f172a;width:70px}
-  td{border:1px solid #e5e7eb;padding:4px 5px;vertical-align:top;min-width:90px}
-  td:first-child{background:#f8fafc;font-weight:700;font-size:9px;text-align:right}
-  .name{display:block;font-size:8px;line-height:1.4;color:#374151}
-  .cnt{font-size:8px;font-weight:700;background:#dcfce7;color:#15803d;padding:1px 4px;border-radius:3px;display:inline-block;margin-bottom:2px}
-  .cnt-full{background:#fee2e2;color:#991b1b}
-  .cnt-mid{background:#fef3c7;color:#92400e}
-  .blocked{color:#dc2626;font-weight:700;font-size:8px}
-  .kx-lbl{font-size:8px;background:#fff7ed;color:#f97316;font-weight:700}
-  
-</style></head><body>
-  <h2>${isKayak?'🚣 Kayak':'🏋️ Fitness'} — Planning ${weekLabel}</h2>
-  <p style="font-size:9px;color:#6b7280">Printed ${new Date().toLocaleString('en-GB')}</p>
-  <table><thead><tr><th>Slot</th>`;
-  days.forEach((d,i)=>{html+=`<th>${dowLabels[i]}<br>${fmtDm(d)}</th>`;});
-  html+=`</tr></thead><tbody>`;
-  slotRows.forEach(slot=>{
-    html+=`<tr><td>${slot}</td>`;
-    days.forEach(d=>{
-      const k=dk(d);
-      const closed=isClosed(d)||outOfRange(d);
-      if(closed||!getSlots(k).includes(slot)){html+='<td style="background:#f9fafb">—</td>';return;}
-      const aths=isKayak?getSlot(k,slot):getSlot(k,slot,'muscu');
-      const c=cap(slot,k,isKayak?'kayak':'muscu');
-      const kx=isKayak&&isKayakCross(k,slot);
-      const slotCfg=isKayak?getKayakSlotCfg(k,slot):getMuscuSlotCfg(k,slot);
-      const blocked=slotCfg?.blocked;
-      const label=kx?'':(slotCfg?.label||'');
-      const pct=aths.length/c;
-      const cntCls=pct>=1?'cnt cnt-full':pct>=0.6?'cnt cnt-mid':'cnt';
-      html+=`<td>${kx?'<span class="kx-lbl">🏄 KX</span><br>':''}${label?`<span class="kx-lbl">${label}</span><br>`:''}`;
-      if(blocked){html+='<span class="blocked">🚫 Blocked</span>';}
-      else{html+=`<span class="${cntCls}">${aths.length}/${c}</span>`;
-        aths.forEach(a=>{ const g=teamNameOf(a.name); html+=`<span class="name">${esc(a.name)}${g?` <i style="color:#6b7280">· ${esc(g)}</i>`:''}</span>`;});}
-      html+=`</td>`;
-    });
-    html+=`</tr>`;
-  });
-  html+=`</tbody></table><p style="font-size:8px;color:#9ca3af;margin-top:12px">Kayak Winter Training — SEVI / CINOR</p></body></html>`;
-  const w=window.open('','_blank');w.document.write(html);w.document.close();setTimeout(()=>w.print(),500);
-}
-
 function setView(v){ S.view=(v==='week'?'planning':v); render(); }
 function navPrev(){
   if(S.view==='planning'){ pgScrollBy(-1); return; }
@@ -11032,7 +10971,6 @@ function renderPrintPage(){
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
         <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Semaine au format calendrier (1 page)</button>
-        <button class="btn" onclick="prPrintWeekPlanning()">🖨️ Planning de la semaine</button>
         <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ ${PR.act==='muscu'?'Feuilles salle de gym (semaine)':"Feuilles d'émargement (semaine)"}</button>
       </div>
     </div>
@@ -11189,7 +11127,6 @@ function prPrintMuscuWeekOld(){ printMuscuSheets(_prWeekDays()); }
 function prSetAct(a){ PR.act=a; renderPrintPage(); }
 function prShift(n){ PR.week=new Date(PR.week); PR.week.setDate(PR.week.getDate()+7*n); renderPrintPage(); }
 function prPrintWeekOverview(){ printWeekOverview(PR.week); }
-function prPrintWeekPlanning(){ _pgActivity=PR.act; printPlanningGrid(PR.week); }
 function prPrintWeekAttendance(){ if(PR.act==='muscu'){ printMuscuDaySheets(_prWeekDays()); return; } printWeekAttendance(PR.act, PR.week); }
 function prPrintDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } if(PR.act==='muscu'){ printMuscuDaySheets([PR.day]); return; } printDaySchedule(PR.day, PR.act); }
 
