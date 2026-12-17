@@ -553,6 +553,9 @@ header .user-pill { color: #fff; }
 
 /* ── Planning calendrier (heures à gauche) ── */
 .pc-scroll{ cursor:grab; user-select:none; -webkit-user-select:none; overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
+.ag-blk{ touch-action:pan-x pan-y; -webkit-touch-callout:none; }
+.ag-blk.ag-selected{ touch-action:none; }
+#agSelBar{ min-height:34px; }
 .ag-selected{ outline:3px solid #f59e0b !important; outline-offset:-3px; box-shadow:0 0 0 3px rgba(245,158,11,.35) !important; }
 .ag-selected::after{ content:'✓'; position:absolute; left:3px; bottom:2px; background:#f59e0b; color:#fff; border-radius:50%; width:16px; height:16px; font-size:.7rem; line-height:16px; text-align:center; font-weight:800; }
 .ag-del{ position:absolute; right:2px; bottom:2px; z-index:3; border:1px solid var(--border); background:var(--white); border-radius:4px; font-size:.7rem; line-height:1; padding:2px 4px; cursor:pointer; opacity:.85; }
@@ -2147,6 +2150,7 @@ function fqUuid(){ return crypto.randomUUID ? crypto.randomUUID() : (Date.now()+
 const FQ_RESA={ confirmed:{e:'✅',l:'Réservation confirmée',c:'#16a34a'}, unconfirmed:{e:'❌',l:'Date non confirmée',c:'#dc2626'} };
 // Un groupe « hors effectif » (ex. CRRCK, créneaux spécifiques) n'entre pas dans l'effectif présent :
 // ni pour l'ouverture automatique des créneaux, ni dans le total par semaine de la frise.
+function canEditSlots(){ return !!S.isAdmin; }   // séances (créer / déplacer / supprimer / paramètres d'une séance) : super-admin + GESTION SITE
 function canPlanSettings(){ return !!S.isAdmin && !S.isAdmin2; }   // paramètres du planning : super-admin uniquement
 function fqCounts(p){ return !(p && p.summary && p.summary.noCount); }
 function fqResaKey(p){ const r=p&&p.summary&&p.summary.resa; return r==='confirmed'?'confirmed':'unconfirmed'; }
@@ -5193,8 +5197,23 @@ async function load() {
 
 // ── Config admin (closedDow, customClosed, capacity, ordre créneaux) ──
 
+// GESTION SITE : ne modifie que les clés « séances » ; relit la base juste avant pour ne jamais écraser priorité / réglages du super-admin
+async function saveConfigSlots(){
+  if(!S._cfgLoaded){ toast('⚠️ Configuration non chargée : enregistrement bloqué. Recharge la page.','error'); return; }
+  try{
+    const { data, error:e0 } = await sb.from('config').select('value').eq('key','admin').maybeSingle();
+    if(e0 || !data || !data.value || typeof data.value!=='object'){ toast('⚠️ Impossible de relire la configuration : rien enregistré.','error'); return; }
+    const base = data.value;
+    ['customSlots','kayakSlotConfig','kayakCross','dateCapacity','muscuSlotConfig','muscuSlots','muscuCapacity'].forEach(key=>{ base[key]=JSON.parse(JSON.stringify(S[key]===undefined?(base[key]===undefined?null:base[key]):S[key])); });
+    const { error } = await sb.from('config').upsert({ key:'admin', value:base });
+    if(error){ console.error('saveConfigSlots error', error); toast('⛔ Enregistrement refusé (droits base de données). Contacte le super-admin.','error'); return; }
+    S._cfgRaw = JSON.parse(JSON.stringify(base));
+    showSyncDot(true);
+  }catch(er){ console.error(er); toast('Erreur sauvegarde config','error'); }
+}
 async function saveConfig() {
-  if(!S.isAdmin || S.isAdmin2) return;
+  if(!S.isAdmin) return;
+  if(S.isAdmin2) return saveConfigSlots();
   // Garde-fou : si la config enregistrée n'a pas pu être lue, on n'écrase JAMAIS la base avec les valeurs par défaut.
   if(!S._cfgLoaded){ toast('⚠️ Configuration non chargée : enregistrement bloqué pour ne rien écraser. Recharge la page.','error'); return; }
   try{ cfgBackupPush(S._cfgRaw,'avant modification'); }catch(e){}
@@ -5858,7 +5877,7 @@ function pgDayHeadExtra(d,k){
   }
   const reason = S.customClosed[k]===true ? closedReasonLabel(k) : '';
   if(reason) h += `<br><span style="display:inline-block;margin-top:2px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.92);color:#b91c1c;font-size:.6rem;font-weight:800">${esc(reason)}</span>`;
-  if(canPlanSettings() && _pgActivity==='kayak' && !isClosed(d)){
+  if(canEditSlots() && _pgActivity==='kayak' && !isClosed(d)){
     h += `<br><button type="button" title="Ajouter une séance ce jour" onclick="event.stopPropagation();pgAddSlotSheet('${k}','')" style="margin-top:3px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.18);color:inherit;border-radius:5px;font-size:.62rem;line-height:1;padding:2px 6px;cursor:pointer;font-weight:800">＋</button>`;
   }
   if(S.isAdmin){
@@ -6613,7 +6632,7 @@ async function blToggleExclusive(slot){
 
 // Supprime un créneau (séance) sur un ou plusieurs jours : inscrits retirés, créneau enlevé, config enregistrée
 async function kxDeleteSlotDays(days, slot){
-  if(!canPlanSettings() || !days || !days.length) return;
+  if(!canEditSlots() || !days || !days.length) return;
   const tot=days.reduce((a,k)=>a+getSlot(k,slot,'kayak').length,0);
   const where = days.length>1 ? days.length+' jours' : fmtDMY(days[0]);
   if(!confirm('Supprimer le créneau '+slot+' ('+where+') ?'+(tot?'\n'+tot+' inscrit(s) seront retirés.':''))) return;
@@ -7308,7 +7327,7 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
-    ${(canPlanSettings()||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
+    ${(canEditSlots()||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
     <!-- Pas de boutons d'impression pour les personnes qui s'inscrivent : l'impression reste dans l'espace Impression (admin / accueil). -->
     ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
@@ -7384,7 +7403,7 @@ function renderPlanningGrid(){
       const slotExists = getSlots(k).includes(slot);
 
       if(closed||!slotExists){
-        const plus = (!closed && isKayak && canPlanSettings() && !outOfRange(d))
+        const plus = (!closed && isKayak && canEditSlots() && !outOfRange(d))
           ? `<button type="button" title="Ajouter une séance ${esc(slot)}" onclick="event.stopPropagation();pgAddSlotSheet('${k}','${esc(slot)}')" style="border:1.5px dashed #9ca3af;background:transparent;color:#6b7280;border-radius:6px;width:100%;padding:4px 0;font-size:.95rem;font-weight:800;cursor:pointer;line-height:1">＋</button>`
           : '<span class="pg-empty">—</span>';
         html+=`<td class="pg-cell${closed?' pg-cell-closed':''}"><div class="pg-cell">${plus}</div></td>`;
@@ -7555,7 +7574,7 @@ function pgCalHtml(isKayak){
   AG_PH = PC.zoom || 96;                  // hauteur d'une heure (px) : le glisser-déposer utilise la même valeur
   const LOC = LOCALE(), act = isKayak ? 'kayak' : 'muscu', PH = AG_PH;
   const today = dk(new Date());
-  const canDrag = canPlanSettings();
+  const canDrag = canEditSlots();
   if(AG.selAct!==act){ AG.sel.clear(); AG.selAct=act; }
   const clickable = S.isAdmin || !S.isReadonly;
   const days = []; for(let i=0;i<7;i++) days.push(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+i));
@@ -7634,7 +7653,7 @@ function pgCalHtml(isKayak){
       }
       const title = `${sl} · ${aths.length}/${c}${kx?(mixed?' · KX et SLALOM':' · Kayak Cross'):''}${aths.length?'\n'+aths.map(a=>a.name).join(', '):''}\n${S.isAdmin?'Gérer cette séance':(_pgMulti.on?'Sélectionner':'Inscrire ma team')}`;
       const geo = `left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;`;
-      const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" data-act="${act}" style="${geo}cursor:grab;touch-action:none` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
+      const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" data-act="${act}" style="${geo}cursor:grab` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
       blocks += `<div class="${cls}${drag}" title="${esc(title)}">
         ${canDrag?`<button type="button" class="ag-del pc-q" title="Supprimer cette séance" onclick="event.stopPropagation();${isKayak?`kxDeleteSlotDays(['${k}'],'${esc(sl)}')`:`msDeleteSel(['${esc(sl)}'])`}">🗑</button><div class="ag-rz-t" title="Tire pour changer l'heure de début" style="position:absolute;left:0;right:0;top:0;height:6px;cursor:ns-resize;touch-action:none"></div><div class="ag-rz" title="Tire pour changer l'heure de fin" style="position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;touch-action:none"></div>`:''}
         <div style="display:flex;justify-content:space-between;gap:4px;align-items:center"><span class="pc-time">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</span>${(mixed&&h<40)?'<span class="pc-tag mx mixbig">KX et SLALOM</span>':''}<span class="pg-count ${cntCls}" style="margin:0">${cnt}</span></div>
@@ -7646,8 +7665,8 @@ function pgCalHtml(isKayak){
   const unpHtml = unparsed.length ? `<div style="display:flex;border-bottom:1px solid ${line};background:rgba(245,158,11,.10)"><div style="width:46px;flex:none;font-size:.58rem;color:var(--text3);padding:3px 2px;text-align:center;line-height:1.1">sans<br>horaire</div><div style="flex:1;display:flex">${days.map((d,idx)=>{ const k=dk(d); return `<div style="flex:1;min-width:0;border-left:1px solid ${line};padding:2px;display:flex;flex-direction:column;gap:2px">${(unp[idx]||[]).map(sl=>{ const n=getSlot(k,sl,act).length, c=cap(sl,k,act); const bl=!!(isKayak?getKayakSlotCfg(k,sl):getMuscuSlotCfg(k,sl)).blocked; return `<div class="pc-blk" style="position:static;height:auto;padding:2px 5px" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} title="${esc(sl)}"><span class="pc-time">${esc(sl)}</span> <span class="pg-count ${bl?'pg-count-block':(n>=c?'pg-count-full':'pg-count-open')}" style="margin:0">${bl?'🚫':n+'/'+c}</span></div>`; }).join('')}</div>`; }).join('')}</div></div>` : '';
   const wl = `${fmtDt(days[0])} – ${fmtDt(days[6])}`;
   const hint = canDrag
-    ? (isKayak ? 'Clique une séance pour la gérer (Ctrl/⌘/Maj + clic = sélection multiple) · glisse-la pour changer son jour ou son horaire (pas de 15 min) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter une séance d\'1 h'
-        : 'Fitness : clique une séance pour la gérer (Ctrl/⌘/Maj + clic = sélection multiple) · glisse-la pour changer son horaire (il change pour TOUS les jours) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter un créneau d\'1 h')
+    ? (isKayak ? 'Touche une séance pour la sélectionner (Ctrl/⌘/Maj + clic ou « ☑ Sélectionner » = plusieurs) · puis glisse-la pour changer son jour ou son horaire (pas de 15 min) · double-clic / double-touche = paramètres de la séance · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter une séance d\'1 h'
+        : 'Fitness : touche une séance pour la sélectionner (Ctrl/⌘/Maj + clic ou « ☑ Sélectionner » = plusieurs) · puis glisse-la pour changer son horaire · double-clic / double-touche = paramètres (il change pour TOUS les jours) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter un créneau d\'1 h')
     : (S.isAdmin ? 'Clique sur une séance pour la gérer' : (_pgMulti.on ? 'Clique toutes les séances voulues puis « Inscrire ma team »' : 'Clique sur une séance pour y inscrire ta team'));
   return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0">
       <button class="btn btn-sm" onclick="pcShift(-1)">◀</button>
@@ -7729,7 +7748,7 @@ function pgTimeSync(fromStart){
   const h=document.getElementById('pgTimeHint'); if(h) h.textContent=pgTimeError(lab);
 }
 function pgAddSlotSheet(dateK, preset){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   document.getElementById('pgAddSheet')?.remove();
   const d=parseDate(dateK);
   const title=d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
@@ -7751,7 +7770,7 @@ function pgAddSlotSheet(dateK, preset){
   pgTimeSync();
 }
 async function pgAddSlotConfirm(dateK){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const v=(document.getElementById('pgTime').value||'').trim();
   const err=pgTimeError(v); if(err){ toast('⚠️ '+err,'error'); return; }
   if(allSlots(dateK).includes(v)){ toast('⚠️ Ce créneau existe déjà ce jour-là','error'); return; }
@@ -7777,7 +7796,7 @@ async function pgDeleteSlotCore(k, slot){
 }
 // Suppression sur plusieurs jours : liste des jours où existe la même séance (même horaire)
 function pgDeleteMulti(){
-  if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
+  if(!canEditSlots() || !_pgSheet || _pgSheet.act!=='kayak') return;
   const { dateK, slot } = _pgSheet;
   const LOC=LOCALE(), rows=[];
   for(let d=new Date(START); d<=END; d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)){
@@ -7823,7 +7842,7 @@ function pgMdCount(){
   if(b){ b.textContent=`🗑 Supprimer (${n} jour${n>1?'s':''})`; b.disabled=!n; }
 }
 async function pgMdConfirm(){
-  if(!canPlanSettings() || !_pgSheet) return;
+  if(!canEditSlots() || !_pgSheet) return;
   const slot=_pgSheet.slot, cur=_pgSheet.dateK;
   const days=[...document.querySelectorAll('.pgMdCk:checked')].map(c=>c.dataset.k);
   if(!days.length) return;
@@ -7838,7 +7857,7 @@ ${tot} inscrit(s) seront retirés.`:''))) return;
   if(days.includes(cur) && done){ pgCloseSheet(); } else { pgRefresh(); if(document.getElementById('agOverlay')) agRender(); }
 }
 async function pgDeleteSlot(){
-  if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
+  if(!canEditSlots() || !_pgSheet || _pgSheet.act!=='kayak') return;
   const { dateK, slot } = _pgSheet;
   const store=getSlot(dateK,slot,'kayak');
   const msg = store.length
@@ -7864,7 +7883,7 @@ async function pgDeleteSlot(){
 var AG = { week:null, sel:new Set(), selMode:false, selAct:'kayak' };
 var AG_PH = 60, AG_T0 = 420, AG_T1 = 1080; const AG_BT0 = 420, AG_BT1 = 1080;   // 60 px par heure, 7h → 18h
 function agOpen(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   if(!AG.week) AG.week = weekStart(todayClamped());
   let el = document.getElementById('agOverlay');
   if(!el){
@@ -7907,7 +7926,7 @@ function agRender(){
       const top=(it.a-AG_T0)/60*AG_PH, h=Math.max(20,(it.b-it.a)/60*AG_PH-2);
       const bg = it.blocked ? '#9ca3af' : (it.kx ? '#ea580c' : '#2563eb');
       blocks+=`<div class="ag-blk" data-k="${k}" data-s="${esc(it.slot)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}"
-        style="position:absolute;left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;background:${bg};color:#fff;border-radius:8px;padding:3px 6px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.35);box-sizing:border-box;border-left:5px solid rgba(255,255,255,.55)">
+        style="position:absolute;left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;background:${bg};color:#fff;border-radius:8px;padding:3px 6px;overflow:hidden;cursor:grab;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.35);box-sizing:border-box;border-left:5px solid rgba(255,255,255,.55)">
         <div style="font-size:.9rem;font-weight:800;line-height:1.15;white-space:nowrap">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</div>
         ${h>=34?`<div style="font-size:.72rem;line-height:1.2;opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.blocked?'🚫 Bloqué':`${it.mix?`KX et SLALOM 🚣${it.mix.sl}·🏄${it.mix.kx}`:(it.kx?'Kayak cross':'Slalom')} · <b>${it.n}/${it.c}</b>`}${it.label?` · ${esc(it.label)}`:''}</div>`:''}
         <span style="position:absolute;right:4px;top:2px;font-size:.8rem;opacity:.7;pointer-events:none">⠿</span></div>`;
@@ -7938,14 +7957,17 @@ function agRender(){
 function agDown(e){
   if(e.target.closest('.pc-q,.ag-del')) return;
   const rz=e.target.closest('.ag-rz,.ag-rz-t');
-  if(rz){ const b0=e.target.closest('.ag-blk'); if(b0 && e.button<=0) agResizeDown(e,b0,rz.classList.contains('ag-rz')?'end':'start'); return; }
+  const _b0=e.target.closest('.ag-blk'), _touch=e.pointerType&&e.pointerType!=='mouse';
+  if(rz && _b0 && _touch && !AG.sel.has(_b0.dataset.k+'|'+_b0.dataset.s)) { /* tactile : sélectionner d'abord */ }
+  else if(rz){ const b0=e.target.closest('.ag-blk'); if(b0 && e.button<=0) agResizeDown(e,b0,rz.classList.contains('ag-rz')?'end':'start'); return; }
   const blk=e.target.closest('.ag-blk'); if(!blk || e.button>0) return;
   const body=document.getElementById('agBody');
-  const D={ blk, act:blk.dataset.act||'kayak', idx0:+blk.dataset.idx, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null };
-  D.dur=D.b-D.a;
+  const D={ blk, act:blk.dataset.act||'kayak', idx0:+blk.dataset.idx, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null, touch:_touch };
+  D.dur=D.b-D.a; D.key=D.k+'|'+D.s;
   try{ blk.setPointerCapture(e.pointerId); }catch(_){}
   const move=ev=>{
     if(!D.moved && Math.hypot(ev.clientX-D.x0,ev.clientY-D.y0)<6) return;
+    if(!D.moved && D.touch && !AG.sel.has(D.key)) return;   // tactile : on ne déplace qu'une séance déjà sélectionnée
     if(!D.moved){ D.moved=true; blk.style.opacity='.4'; blk.style.cursor='grabbing';
       D.ghost=document.createElement('div');
       D.ghost.style.cssText='position:absolute;border:2px dashed #111;background:rgba(37,99,235,.18);border-radius:7px;pointer-events:none;z-index:6;box-sizing:border-box;font-size:.9rem;font-weight:800;padding:3px 7px;color:#111';
@@ -7965,8 +7987,14 @@ function agDown(e){
     if(D.ghost) D.ghost.remove();
     blk.style.opacity=''; blk.style.cursor='grab';
     if(!D.moved){
-      if(AG.selMode || ev.ctrlKey || ev.metaKey || ev.shiftKey){ agToggleSel(D.k,D.s); return; }
-      _pgSheet={ dateK:D.k, slot:D.s, act:D.act }; pgRenderSheet(); return; }
+      if(ev.type!=='pointerup') return;
+      if(AG.selMode || ev.ctrlKey || ev.metaKey || ev.shiftKey){ agToggleSel(D.k,D.s); AG.lastTap=null; return; }
+      const now=Date.now();
+      if(AG.lastTap && AG.lastTap.key===D.key && now-AG.lastTap.t<450){   // double clic / double tap : paramètres de la séance
+        AG.lastTap=null; _pgSheet={ dateK:D.k, slot:D.s, act:D.act }; pgRenderSheet(); return; }
+      AG.lastTap={ key:D.key, t:now };
+      if(!(AG.sel.size===1 && AG.sel.has(D.key))){ AG.sel.clear(); AG.sel.add(D.key); agSelMark(); agSelBarRefresh(); }
+      return; }
     if(D.tgt && ev.type==='pointerup'){ if(D.act==='muscu') agMoveMuscu(D.k, D.s, D.tgt.st); else agMove(D.k, D.s, D.tgt.idx, D.tgt.st, D.dur); }
   };
   blk.addEventListener('pointermove',move); blk.addEventListener('pointerup',up); blk.addEventListener('pointercancel',up);
@@ -7981,6 +8009,7 @@ function agSelBarHtml(){
   if(n){
     const all=agSelItems(), cfgOf=it=>mu?getMuscuSlotCfg(it.k,it.s):getKayakSlotCfg(it.k,it.s), allBlocked=all.every(it=>cfgOf(it).blocked);
     h+=`<b style="font-size:.78rem">${mu?agSelSlots().length+' créneau'+(agSelSlots().length>1?'x':''):n+' séance'+(n>1?'s':'')}</b>
+      ${n===1?`<button class="btn btn-sm btn-primary" onclick="agSelOpenSheet()">⚙️ Paramètres</button>`:''}
       <button class="btn btn-sm" style="background:#dc2626;color:#fff" title="${mu?'Supprime ces créneaux pour tous les jours':'Supprime ces séances'}" onclick="agSelDelete()">🗑 Supprimer</button>
       <button class="btn btn-sm" onclick="${mu?'agSelShift()':'agSelTime()'}">⏰ ${mu?"Décaler l'horaire":"Changer l'horaire"}</button>
       ${mu?`<button class="btn btn-sm" onclick="agSelCap()">👥 Capacité</button>`:''}
@@ -7989,13 +8018,14 @@ function agSelBarHtml(){
   }
   return h;
 }
+function agSelOpenSheet(){ const it=agSelItems()[0]; if(!it) return; _pgSheet={ dateK:it.k, slot:it.s, act:AG.selAct }; pgRenderSheet(); }
 function agSelBarRefresh(){ const el=document.getElementById('agSelBar'); if(el) el.innerHTML=agSelBarHtml(); }
 function agSelModeToggle(){ AG.selMode=!AG.selMode; agSelBarRefresh(); }
 function agSelMark(){ document.querySelectorAll('.ag-blk').forEach(b=>b.classList.toggle('ag-selected', AG.sel.has(b.dataset.k+'|'+b.dataset.s))); }
 function agToggleSel(k,s){ const key=k+'|'+s; if(AG.sel.has(key)) AG.sel.delete(key); else AG.sel.add(key); agSelMark(); agSelBarRefresh(); }
 function agSelClear(){ AG.sel.clear(); agSelMark(); agSelBarRefresh(); }
 async function agSelDelete(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   if(AG.selAct==='muscu'){ await msDeleteSel(agSelSlots()); return; }
   const items=agSelItems(); if(!items.length) return;
   const tot=items.reduce((a,it)=>a+getSlot(it.k,it.s,'kayak').length,0);
@@ -8007,7 +8037,7 @@ async function agSelDelete(){
   toast(done===items.length?'🗑 '+done+' séance(s) supprimée(s)':'⚠️ '+done+'/'+items.length+' supprimée(s) — arrêt sur erreur', done===items.length?'success':'error');
 }
 async function agSelBlock(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const items=agSelItems(); if(!items.length) return;
   const gc=it=>AG.selAct==='muscu'?getMuscuSlotCfg(it.k,it.s):getKayakSlotCfg(it.k,it.s);
   const on=!items.every(it=>gc(it).blocked);
@@ -8017,7 +8047,7 @@ async function agSelBlock(){
 }
 // Nouvelle heure de début pour toutes les séances cochées (la durée de chacune est conservée)
 async function agSelTime(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const items=agSelItems(); if(!items.length) return;
   const v=prompt('Nouvelle heure de début pour les '+items.length+' séance(s) (durée conservée), ex : 9h30');
   if(v===null) return;
@@ -8041,7 +8071,7 @@ async function agSelTime(){
 }
 // Fitness : décaler plusieurs créneaux (même durée), changer la capacité, déplacer par glisser, étirer
 async function agSelShift(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const slots=agSelSlots(); if(!slots.length) return;
   const v=prompt('Décaler les '+slots.length+' créneau(x) de combien de minutes ? (ex : 30 ou -15). Le changement vaut pour tous les jours.');
   if(v===null) return;
@@ -8052,7 +8082,7 @@ async function agSelShift(){
   await msCommitMoves(list);
 }
 async function agSelCap(){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const slots=agSelSlots(); if(!slots.length) return;
   const v=parseInt(prompt('Capacité pour les '+slots.length+' créneau(x) (nombre de places) :', '8'),10);
   if(!v||v<1||v>50) return;
@@ -8061,7 +8091,7 @@ async function agSelCap(){
   toast('✅ Capacité '+v+' appliquée à '+slots.length+' créneau(x)','success');
 }
 async function agMoveMuscu(k, s, st){
-  if(!canPlanSettings()) return;
+  if(!canEditSlots()) return;
   const p0=pgParseSlot(s); if(!p0) return;
   const delta=st-p0[0]; if(!delta) return;
   const slots=AG.sel.has(k+'|'+s) ? agSelSlots() : [s];
@@ -8098,6 +8128,7 @@ function agResizeDown(e, blk, mode){
 async function agBodyClick(e){
   if(window.PC && PC.justSwiped) return;
   if(e.target.closest('.ag-blk')) return;
+  if(AG.sel.size){ agSelClear(); return; }
   const body=document.getElementById('agBody'), r=body.getBoundingClientRect();
   const idx=Math.max(0,Math.min(6,Math.floor((e.clientX-r.left)/(r.width/7))));
   let st=AG_T0+Math.floor((e.clientY-r.top)/AG_PH*4)*15;
@@ -8216,7 +8247,7 @@ function pgRenderSheet(){
       <button class="btn btn-sm" onclick="pgCloseSheet()">✕ Fermer</button>
     </div>
 
-    ${S.isAdmin2?'':`<label ${lbl}>Statut</label>
+    ${false?'':`<label ${lbl}>Statut</label>
     ${pgBtns('pgStatus', cfg.blocked?'blocked':'open', [{v:'open',t:'✅ Ouvert'},{v:'blocked',t:'🚫 Bloqué'}])}
 
     <label ${lbl}>Étiquette</label>
@@ -8233,11 +8264,11 @@ function pgRenderSheet(){
     <label ${lbl}>Nombre max de pratiquants (ce jour) ${hasCustomCap?'':'<span style="font-weight:400">— défaut : '+c+'</span>'}</label>
     <input class="field" id="pgCap" type="number" min="0" placeholder="${c}" value="${hasCustomCap?c:''}" ${fld}>
     <label ${lbl}>Horaire de la séance (ce jour)</label>
-    ${canPlanSettings() ? pgTimeFields(slot) : `<input class="field" id="pgTime" value="${esc(slot)}" ${fld}>`}
+    ${canEditSlots() ? pgTimeFields(slot) : `<input class="field" id="pgTime" value="${esc(slot)}" ${fld}>`}
     ` : `
     <p style="font-size:.75rem;color:var(--text3);margin:10px 0 0">Capacité (${c}) et horaires du fitness : réglage global dans Admin › Salle de musculation.</p>
     `}
-    ${(()=>{ if(!isKayak) return ''; const ps=priorityState(dateK,slot); if(!isPriorityActive(dateK)) return '';
+    ${(()=>{ if(!isKayak || S.isAdmin2) return ''; const ps=priorityState(dateK,slot); if(!isPriorityActive(dateK)) return '';
       if(!ps) return `<p style="font-size:.75rem;color:var(--text3);margin:12px 0 0">Priorité : ce créneau est hors priorité (${cfg.blocked?'bloqué':'Kayak Cross'}).</p>`;
       const state = ps.auto ? `⚡ ouvert automatiquement (effectif ${friseHeadcount(dateK)} ≥ ${(S.autoOpen||{}).threshold})` : ps.forced ? `🔓 ouvert malgré la priorité (attendait ${esc(ps.waitFor)})` : ps.locked ? `🔒 verrouillé pour les utilisateurs jusqu'à ce que ${esc(ps.waitFor)} soit complet` : '✅ ouvert';
       return `<div style="margin-top:14px;padding:10px;border:1.5px solid #fde68a;border-radius:8px;background:#fffbeb">
@@ -8255,7 +8286,7 @@ function pgRenderSheet(){
       </div>`; })()}
     ${isKayak ? pgApplyBlockHtml(dateK, slot) : ''}
     <button class="btn btn-primary" style="margin-top:12px;width:100%" onclick="pgSaveSlot()">💾 Enregistrer la séance</button>
-    ${(isKayak && canPlanSettings())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>
+    ${(isKayak && canEditSlots())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>
     <button class="btn btn-sm" style="margin-top:6px;width:100%;color:var(--red)" onclick="pgDeleteMulti()">🗑 Supprimer sur plusieurs jours…</button>`:''}`}
 
     <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:12px">
@@ -12482,3 +12513,4 @@ function renderRecap(start, days){
 </script>
 </body>
 </html>
+  
