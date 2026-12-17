@@ -11008,6 +11008,13 @@ function renderPrintPage(){
       <button class="btn${PR.act==='kayak'?' btn-primary':''}" onclick="prSetAct('kayak')">🚣 Kayak</button>
       <button class="btn${PR.act==='muscu'?' btn-primary':''}" onclick="prSetAct('muscu')">🏋️ Fitness</button>
     </div>
+    ${PR.act==='muscu' ? `<div style="border:2px solid #0f766e;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:.82rem">
+      <b>🏋️ Feuille salle de gym</b> <span style="color:var(--text3)">— créneaux de l'appli, lignes réparties sur toute la page, recto = matin · verso = après-midi, 1 feuille = 1 jour (imprime en « recto verso, bord long »)</span>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mgPrefill" ${MG.prefill?'checked':''} onchange="MG.prefill=this.checked"> Pré-remplir avec les inscrits (groupe, nombre, noms)</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mgDuplex" ${MG.duplex?'checked':''} onchange="MG.duplex=this.checked"> Recto-verso : 1 feuille = 1 jour (verso blanc si besoin)</label>
+      </div>
+    </div>` : ''}
     <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
       <b>📅 Semaine</b>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
@@ -11019,31 +11026,15 @@ function renderPrintPage(){
         <button class="btn" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
         <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Semaine au format calendrier (1 page)</button>
         <button class="btn" onclick="prPrintWeekPlanning()">🖨️ Planning de la semaine</button>
-        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ Feuilles d'émargement (semaine)</button>
+        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ ${PR.act==='muscu'?'Feuilles salle de gym (semaine)':"Feuilles d'émargement (semaine)"}</button>
       </div>
     </div>
     <div style="border:1px solid var(--border);border-radius:10px;padding:12px">
       <b>🗓️ Un jour</b>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
         <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value;renderPrintPage()">
-        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ Feuilles d'émargement (jour)</button>
+        <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ ${PR.act==='muscu'?'Feuille salle de gym (jour)':"Feuilles d'émargement (jour)"}</button>
       </div>
-    </div>
-    <div style="border:2px solid #0f766e;border-radius:10px;padding:12px;margin-top:12px">
-      <b>🏋️ Fitness — feuille d'une journée (format salle de gym)</b>
-      <p style="font-size:.78rem;color:var(--text3);margin:4px 0 8px">Colonnes Créneau · Groupe · Nombre · Nom et prénom. Les horaires suivent les créneaux de l'appli ; les pauses (nettoyage) sont repérées automatiquement. Les lignes se répartissent sur toute la page : <b>recto = matin</b>, <b>verso = après-midi</b>, une feuille recto-verso par jour. Imprime en « recto verso, bord long ».</p>
-      <label style="display:flex;gap:6px;align-items:center;font-size:.82rem;margin:3px 0"><input type="checkbox" id="mgPrefill" ${MG.prefill?'checked':''} onchange="MG.prefill=this.checked"> Pré-remplir avec les inscrits (groupe, nombre, noms)</label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:.82rem;margin:3px 0 10px"><input type="checkbox" id="mgDuplex" ${MG.duplex?'checked':''} onchange="MG.duplex=this.checked"> Recto-verso : 1 feuille = 1 jour (ajoute un verso blanc si la journée n'a qu'une face)</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuDay()">🖨️ Le jour choisi ci-dessus (${esc(fmtDMY(PR.day))})</button>
-        <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuWeek()">🖨️ La semaine affichée (${f(PR.week)} → ${f(we)})</button>
-      </div>
-      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:.76rem;color:var(--text3)">Ancien format (liste vierge : 10 places par créneau d'1 h)</summary>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-          <button class="btn btn-sm" onclick="printMuscuSheets([PR.day])">🖨️ Ancien format — jour</button>
-          <button class="btn btn-sm" onclick="prPrintMuscuWeekOld()">🖨️ Ancien format — semaine</button>
-        </div>
-      </details>
     </div>`;
 }
 
