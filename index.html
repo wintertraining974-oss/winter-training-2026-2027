@@ -5424,7 +5424,7 @@ async function maintToggle(){
 }
 function maintPaintAdmin(){
   let box=document.getElementById('adminDock');
-  if(!maintIsSuper()){ if(box) box.remove(); return; }
+  if(!maintIsSuper() || S.isAdmin2 || S.previewRole){ if(box) box.remove(); return; }
   if(!box){ box=document.createElement('div'); box.id='adminDock';
     box.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99999;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 16px)';
     document.body.appendChild(box); }
@@ -7279,8 +7279,10 @@ function renderPlanningGrid(){
     <button class="pg-act-btn${_pgActivity==='kayak'?' active':''}" onclick="pgSetActivity('kayak')">🚣 Kayak</button>
     <button class="pg-act-btn muscu-act${_pgActivity==='muscu'?' active':''}" onclick="pgSetActivity('muscu')">🏋️ Fitness</button>
   </div>`;
+  // GESTION SITE : agenda uniquement (la vue Tableau est réservée au super-admin)
+  if(S.isAdmin2) _pgView = 'cal';
   // Admin : choix de l'affichage — Agenda (bulles) ou Tableau (par créneaux)
-  if(S.isAdmin && !S.isAccueil) html += `<div style="display:flex;gap:6px;margin:6px 0 8px;flex-wrap:wrap">
+  if(canPlanSettings() && !S.isAccueil) html += `<div style="display:flex;gap:6px;margin:6px 0 8px;flex-wrap:wrap">
     <button class="btn btn-sm${_pgView==='cal'?' btn-primary':''}" onclick="pgSetView('cal')">📅 Agenda</button>
     <button class="btn btn-sm${_pgView==='table'?' btn-primary':''}" onclick="pgSetView('table')">▦ Tableau</button>
   </div>`;
@@ -7306,11 +7308,11 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
-    ${(S.isAdmin||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
+    ${(canPlanSettings()||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
     <!-- Pas de boutons d'impression pour les personnes qui s'inscrivent : l'impression reste dans l'espace Impression (admin / accueil). -->
-    ${S.isAdmin?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
-    ${S.isAdmin?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
-    ${S.isAdmin?`<button class="btn btn-sm" style="background:#15803d;color:white" onclick="auditOpen()">🩺 ${L('Audit','Audit')}</button>`:''}
+    ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
+    ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
+    ${canPlanSettings()?`<button class="btn btn-sm" style="background:#15803d;color:white" onclick="auditOpen()">🩺 ${L('Audit','Audit')}</button>`:''}
   </div>`;
 
   if(S.isAdmin) html += `<p style="font-size:.75rem;color:var(--text3);margin:0 0 8px">🛠 Admin : clique sur une séance pour la bloquer, l'étiqueter (CRRCK / CLUB), changer sa capacité ou son horaire, et gérer les inscrits. Si la priorité est active : ▲▼ pour changer l'ordre (P1, P2…) et 🔒/🔓 pour ouvrir un créneau malgré la priorité.</p>`;
