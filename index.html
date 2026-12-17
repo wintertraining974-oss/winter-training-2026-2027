@@ -11030,12 +11030,20 @@ function renderPrintPage(){
       </div>
     </div>
     <div style="border:2px solid #0f766e;border-radius:10px;padding:12px;margin-top:12px">
-      <b>🏋️ Fitness — feuille de présence (créneaux d'1 h, 10 places)</b>
-      <p style="font-size:.78rem;color:var(--text3);margin:4px 0 8px">Jour et date en grand · colonnes Nom, Prénom, Groupe · <b>recto = matin (8h→12h)</b>, <b>verso = après-midi (13h→17h)</b> : une feuille recto-verso par jour. Imprime en « recto verso, bord long ».</p>
+      <b>🏋️ Fitness — feuille d'une journée (format salle de gym)</b>
+      <p style="font-size:.78rem;color:var(--text3);margin:4px 0 8px">Colonnes Créneau · Groupe · Nombre · Nom et prénom. Les horaires suivent les créneaux de l'appli ; les pauses (nettoyage) sont repérées automatiquement. Les lignes se répartissent sur toute la page : <b>recto = matin</b>, <b>verso = après-midi</b>, une feuille recto-verso par jour. Imprime en « recto verso, bord long ».</p>
+      <label style="display:flex;gap:6px;align-items:center;font-size:.82rem;margin:3px 0"><input type="checkbox" id="mgPrefill" ${MG.prefill?'checked':''} onchange="MG.prefill=this.checked"> Pré-remplir avec les inscrits (groupe, nombre, noms)</label>
+      <label style="display:flex;gap:6px;align-items:center;font-size:.82rem;margin:3px 0 10px"><input type="checkbox" id="mgDuplex" ${MG.duplex?'checked':''} onchange="MG.duplex=this.checked"> Recto-verso : 1 feuille = 1 jour (ajoute un verso blanc si la journée n'a qu'une face)</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuDay()">🖨️ Le jour choisi ci-dessus (${esc(fmtDMY(PR.day))})</button>
         <button class="btn" style="background:#0f766e;color:white" onclick="prPrintMuscuWeek()">🖨️ La semaine affichée (${f(PR.week)} → ${f(we)})</button>
       </div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:.76rem;color:var(--text3)">Ancien format (liste vierge : 10 places par créneau d'1 h)</summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn btn-sm" onclick="printMuscuSheets([PR.day])">🖨️ Ancien format — jour</button>
+          <button class="btn btn-sm" onclick="prPrintMuscuWeekOld()">🖨️ Ancien format — semaine</button>
+        </div>
+      </details>
     </div>`;
 }
 
@@ -11057,6 +11065,96 @@ function muPagesForDay(dateK){
       <div class="mu-half">🏋️ FITNESS<br>${half}<small>${side}</small></div></div>
     ${slots.map(block).join('')}</div>`;
   return [ page(MU_AM,'🌅 '+L('MATIN','MORNING'),L('recto','front')), page(MU_PM,'🌇 '+L('APRÈS-MIDI','AFTERNOON'),L('verso','back')) ];
+}
+// ── Fitness : feuille « une journée » au format salle de gym ──────────────────────────────────────────
+// Créneaux = ceux de l'appli (S.muscuSlots) · pauses/nettoyage repérées automatiquement · lignes réparties sur toute la page
+// recto = matin, verso = après-midi · une feuille (recto-verso) = un jour.
+var MG = { prefill:true, duplex:true };
+function mgDayPages(dateK){
+  const d=parseDate(dateK);
+  if(isClosed(d) || outOfRange(d)) return [];
+  const hm=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+  const slots=(S.muscuSlots||[]).map(sl=>({sl,q:pgParseSlot(sl)})).filter(x=>x.q).sort((a,b)=>a.q[0]-b.q[0]||a.q[1]-b.q[1]);
+  if(!slots.length) return [];
+  const rows=[];
+  const T0=Math.min(420,slots[0].q[0]);
+  if(slots[0].q[0]-T0>=45) rows.push({kind:'clean',a:T0,b:slots[0].q[0]});
+  slots.forEach((x,i)=>{
+    if(i>0){ const prevEnd=Math.max(...slots.slice(0,i).map(y=>y.q[1])); if(x.q[0]-prevEnd>=45) rows.push({kind:'clean',a:prevEnd,b:x.q[0]}); }
+    const cfg=getMuscuSlotCfg(dateK,x.sl)||{};
+    rows.push({kind:cfg.blocked?'closed':'slot',a:x.q[0],b:x.q[1],sl:x.sl});
+  });
+  const isAm=r=>r.kind==='clean' ? r.a<=720 : r.a<720;
+  const dayFr=d.toLocaleDateString('fr-FR',{weekday:'long'}).toUpperCase(), dayEn=d.toLocaleDateString('en-GB',{weekday:'long'}).toUpperCase();
+  const rowHtml=r=>{
+    const lab=`${hm(r.a)} - ${hm(r.b)}`;
+    if(r.kind==='clean' || r.kind==='closed'){
+      return `<div class="mg-row mg-grey" style="flex:.5"><div class="mg-c mg-slot"><span>${lab}</span></div><div class="mg-c mg-cl">${r.kind==='clean'?'CLEANING - NETTOYAGE':'FERMÉ - CLOSED'}</div></div>`;
+    }
+    let groups='', nb='', names='', cols=1, fs=10;
+    if(MG.prefill){
+      const ents=[...getSlot(dateK,r.sl,'muscu')].sort((x,y)=>(x.name||'').localeCompare(y.name||''));
+      const gs=[...new Set(ents.map(e=>teamNameOf(e.name)).filter(Boolean))];
+      groups=gs.map(esc).join('<br>');
+      nb=ents.length?String(ents.length):'';
+      names=ents.map(e=>`<div>${esc(e.name)}</div>`).join('');
+      cols = ents.length>16 ? 3 : (ents.length>4 ? 2 : 1);
+      fs = ents.length>16 ? 7 : (ents.length>8 ? 8 : (ents.length>4 ? 9 : 10));
+    }
+    return `<div class="mg-row" style="flex:1"><div class="mg-c mg-slot"><span>${lab}</span></div><div class="mg-c mg-grp">${groups}</div><div class="mg-c mg-nb">${nb}</div><div class="mg-c mg-nm" style="column-count:${cols};font-size:${fs}pt !important">${names}</div></div>`;
+  };
+  const page=(rs,half)=>`<div class="mg-page">
+    <div class="mg-title"><b>ENTRAINEMENT HAUT NIVEAU - SALLE DE GYM / MUSCULATION</b><i>HIGH LEVEL TRAINING - GYM / WEIGHT ROOM</i></div>
+    <div class="mg-dayrow"><span class="mg-day"><b>${esc(dayFr)}</b> / ${esc(dayEn)}</span><span class="mg-date">${esc(fmtDMY(dateK))}<small>${half}</small></span></div>
+    <div class="mg-colhead"><div>CRENEAU<br><i>SLOT</i></div><div>ATHLETE OU GROUPE D'ATHLETES<br><i>ATHLETE OR GROUP OF ATHLETES</i></div><div>NOMBRE D'ATHLETES<br><i>NUMBER OF ATHLETES</i></div><div>NOM ET PRENOM<br><i>SURNAME AND FIRST NAME</i></div></div>
+    <div class="mg-rows">${rs.map(rowHtml).join('')}</div></div>`;
+  const am=rows.filter(isAm), pm=rows.filter(r=>!isAm(r));
+  const real=rs=>rs.some(r=>r.kind==='slot'||r.kind==='closed');
+  const pages=[];
+  if(real(am)) pages.push(page(am,'🌅 MATIN / MORNING'));
+  if(real(pm)) pages.push(page(pm,'🌇 APRÈS-MIDI / AFTERNOON'));
+  if(MG.duplex && pages.length%2===1) pages.push('<div class="mg-page mg-blank">&nbsp;</div>');
+  return pages;
+}
+function printMuscuDaySheets(days){
+  let pages=[]; days.forEach(k=>{ pages=pages.concat(mgDayPages(k)); });
+  if(!pages.length){ toast('Aucun jour ouvert à imprimer.','error'); return; }
+  document.getElementById('printArea').innerHTML=pages.join('');
+  const st=document.createElement('style'); st.id='mgPrintStyle';
+  st.textContent=`@page{size:A4 portrait;margin:8mm} @media print{
+    #printArea{padding:0 !important}
+    #printArea .mg-page{height:279mm;overflow:hidden;display:flex;flex-direction:column;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #printArea .mg-page:last-child{page-break-after:auto;break-after:auto}
+    #printArea .mg-page *{font-family:Arial,Helvetica,sans-serif !important;line-height:1.15 !important;box-sizing:border-box}
+    #printArea .mg-title{display:flex;justify-content:space-between;align-items:center;gap:6mm;border:1.5px solid #000;padding:4mm 3mm;font-size:12pt !important}
+    #printArea .mg-title b{font-size:12.5pt !important;font-weight:800 !important}
+    #printArea .mg-title i{font-size:11pt !important}
+    #printArea .mg-dayrow{display:flex;justify-content:space-between;align-items:center;border:1.5px solid #000;border-top:0;padding:5mm 8mm}
+    #printArea .mg-day{font-size:19pt !important;margin:0 auto}
+    #printArea .mg-day b{font-weight:800 !important}
+    #printArea .mg-date{font-size:20pt !important;font-weight:800 !important;text-align:right}
+    #printArea .mg-date small{display:block;font-size:8.5pt !important;font-weight:700 !important;color:#444}
+    #printArea .mg-colhead,#printArea .mg-row{display:grid;grid-template-columns:21% 22% 18% 39%}
+    #printArea .mg-colhead{border:1.5px solid #000;border-top:0}
+    #printArea .mg-colhead>div{padding:3mm 2mm;text-align:center;font-size:9.5pt !important;font-weight:800 !important;border-left:1px solid #000}
+    #printArea .mg-colhead>div:first-child{border-left:0}
+    #printArea .mg-colhead i{font-weight:500 !important;font-size:9pt !important}
+    #printArea .mg-rows{flex:1;display:flex;flex-direction:column;border:1.5px solid #000;border-top:0;min-height:0}
+    #printArea .mg-row{min-height:0;border-bottom:1px solid #000}
+    #printArea .mg-row:last-child{border-bottom:0}
+    #printArea .mg-c{border-left:1px solid #000;padding:2mm;overflow:hidden;min-height:0}
+    #printArea .mg-c:first-child{border-left:0}
+    #printArea .mg-slot{display:flex;align-items:flex-end;justify-content:center;font-size:11pt !important;font-weight:800 !important;padding-bottom:3mm}
+    #printArea .mg-grey{background:#c9c9c9}
+    #printArea .mg-cl{grid-column:2 / span 3;display:flex;align-items:center;justify-content:center;font-size:11pt !important;font-weight:800 !important}
+    #printArea .mg-grp{font-size:10pt !important;font-weight:700 !important}
+    #printArea .mg-nb{display:flex;align-items:center;justify-content:center;font-size:20pt !important;font-weight:800 !important}
+    #printArea .mg-nm{column-gap:3mm}
+    #printArea .mg-nm div{break-inside:avoid}
+  }`;
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
 }
 function printMuscuSheets(days){
   let pages=[]; days.forEach(k=>{ pages=pages.concat(muPagesForDay(k)); });
@@ -11086,14 +11184,16 @@ function printMuscuSheets(days){
   window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
   window.print();
 }
-function prPrintMuscuDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } printMuscuSheets([PR.day]); }
-function prPrintMuscuWeek(){ const ds=[]; for(let i=0;i<7;i++){ const d=new Date(PR.week); d.setDate(d.getDate()+i); ds.push(dk(d)); } printMuscuSheets(ds); }
+function prPrintMuscuDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } printMuscuDaySheets([PR.day]); }
+function _prWeekDays(){ const ds=[]; for(let i=0;i<7;i++){ const d=new Date(PR.week); d.setDate(d.getDate()+i); ds.push(dk(d)); } return ds; }
+function prPrintMuscuWeek(){ printMuscuDaySheets(_prWeekDays()); }
+function prPrintMuscuWeekOld(){ printMuscuSheets(_prWeekDays()); }
 function prSetAct(a){ PR.act=a; renderPrintPage(); }
 function prShift(n){ PR.week=new Date(PR.week); PR.week.setDate(PR.week.getDate()+7*n); renderPrintPage(); }
 function prPrintWeekOverview(){ printWeekOverview(PR.week); }
 function prPrintWeekPlanning(){ _pgActivity=PR.act; printPlanningGrid(PR.week); }
-function prPrintWeekAttendance(){ printWeekAttendance(PR.act, PR.week); }
-function prPrintDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } printDaySchedule(PR.day, PR.act); }
+function prPrintWeekAttendance(){ if(PR.act==='muscu'){ printMuscuDaySheets(_prWeekDays()); return; } printWeekAttendance(PR.act, PR.week); }
+function prPrintDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } if(PR.act==='muscu'){ printMuscuDaySheets([PR.day]); return; } printDaySchedule(PR.day, PR.act); }
 
 // Impression de la semaine : une page portrait par créneau ouvert, jour après jour
 // (matin puis après-midi, horaires chronologiques). Séances bloquées et jours fermés : aucune page.
