@@ -5337,6 +5337,7 @@ function cfgBkOpen(){
     ${rows}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
+      <button class="btn btn-sm" style="border-color:#dc2626;color:#b91c1c" title="Liste les inscriptions de la base qui ne s'affichent pas dans le planning, pour les convertir ou les supprimer" onclick="orOpen()">🧹 Inscriptions invisibles…</button>
       <button class="btn btn-sm" onclick="cfgExportNow()">⬇️ Exporter la config actuelle</button>
       <button class="btn btn-sm" onclick="document.getElementById('cfgBkFile').click()">⬆️ Importer un fichier…</button>
       <input type="file" id="cfgBkFile" accept=".json,application/json" style="display:none" onchange="cfgRestoreFile(this)">
@@ -5677,6 +5678,73 @@ async function xlBuild(rows, att){
     sortedAtt.map(a=>{ const d=parseDate(a.date); return [fmtDMY(a.date),JOURS[(d.getDay()+6)%7],TL[a.type]||a.type,a.athlete_name||'',a._team||'']; }),
     [12,11,28,30,24]);
   return await wb.xlsx.writeBuffer();
+}
+
+// ── Inscriptions « invisibles » : présentes en base mais sur un créneau absent du planning ──
+function orNorm(cr){   // « 8:00 - 9:00 » → « 8h-9h »
+  const m=/^\s*0?(\d{1,2}):(\d{2})\s*[-–]\s*0?(\d{1,2}):(\d{2})\s*$/.exec(String(cr||'')); if(!m) return null;
+  return (m[1]+'h'+m[2]+'-'+m[3]+'h'+m[4]).replace(/h00/g,'h');
+}
+var OR = { rows:[], groups:[] };
+function orClose(){ const o=document.getElementById('orOv'); if(o) o.remove(); }
+async function orOpen(){
+  if(!canPlanSettings()) return;
+  if(!S._cfgLoaded){ toast('Configuration non chargée : recharge la page.','error'); return; }
+  const { data, error } = await fetchAllInscriptions(); if(error){ toast('⚠️ '+(error.message||error),'error'); return; }
+  const orphans=[];
+  (data||[]).forEach(r=>{
+    const act=(r.activity||'kayak')==='muscu'?'muscu':'kayak';
+    const d=parseDate(r.date);
+    const visible = act==='muscu' ? (S.muscuSlots||[]).includes(r.creneau) : (allSlots(r.date).includes(r.creneau));
+    const inRange = d>=START && d<=END;
+    if(!visible || !inRange) orphans.push({ r, act, why: !inRange?'hors saison':'créneau absent du planning' });
+  });
+  const g={}; orphans.forEach(o=>{ const k=o.act+'|'+o.r.date+'|'+o.r.creneau; (g[k]=g[k]||{ act:o.act, date:o.r.date, creneau:o.r.creneau, why:o.why, rows:[] }).rows.push(o.r); });
+  OR.groups=Object.values(g).sort((a,b)=>a.date.localeCompare(b.date)||a.creneau.localeCompare(b.creneau));
+  OR.groups.forEach(x=>{ const n=orNorm(x.creneau); x.conv = (n && (x.act==='muscu'?(S.muscuSlots||[]).includes(n):allSlots(x.date).includes(n))) ? n : null; });
+  orRender(data.length);
+}
+function orRender(total){
+  orClose();
+  const gs=OR.groups, nIns=gs.reduce((a,x)=>a+x.rows.length,0);
+  const rows=gs.map((x,i)=>`<tr style="border-bottom:1px solid var(--border)">
+    <td><input type="checkbox" class="or-chk" data-i="${i}" checked onchange="orCount()"></td>
+    <td style="white-space:nowrap">${esc(fmtDMY(x.date))}</td><td style="white-space:nowrap">${esc(x.creneau)}</td>
+    <td>${x.act==='muscu'?'Fitness':'Kayak'}</td><td style="text-align:center;font-weight:700">${x.rows.length}</td>
+    <td style="font-size:.72rem;color:var(--text3)">${esc(x.rows.slice(0,3).map(r=>r.nom).join(', '))}${x.rows.length>3?'…':''}${x.conv?` <b style="color:#15803d">· convertible en ${esc(x.conv)}</b>`:''}</td></tr>`).join('');
+  const o=document.createElement('div'); o.id='orOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100001;display:flex;align-items:center;justify-content:center;padding:12px';
+  o.innerHTML=`<div style="background:var(--white);border-radius:12px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:16px">
+    <h3 style="margin:0 0 4px">🧹 Inscriptions invisibles dans le planning</h3>
+    <p style="font-size:.78rem;color:var(--text3);margin:0 0 10px">Sur ${total} inscriptions en base, <b>${nIns}</b> (${gs.length} créneaux) sont sur un créneau qui n'existe pas dans le planning ou hors saison. Celles que tu vois dans l'agenda ne sont jamais touchées.</p>
+    ${gs.length?`<div style="overflow:auto;max-height:50vh"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="text-align:left"><th><input type="checkbox" checked onchange="document.querySelectorAll('.or-chk').forEach(c=>c.checked=this.checked);orCount()"></th><th>Date</th><th>Créneau</th><th>Activité</th><th>Nb</th><th>Exemples</th></tr>${rows}</table></div>
+    <div id="orCnt" style="margin:8px 0;font-size:.8rem;font-weight:700"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-sm" style="background:#15803d;color:#fff" onclick="orConvert()">🔁 Convertir les « convertibles » (garde les inscrits)</button>
+      <button class="btn btn-sm" style="background:#dc2626;color:#fff" onclick="orDelete()">🗑 Supprimer la sélection</button>
+      <button class="btn btn-sm" style="margin-left:auto" onclick="orClose()">Fermer</button></div>
+    <p style="font-size:.72rem;color:var(--text3);margin:8px 0 0">Avant toute suppression ou conversion, un fichier de sauvegarde (JSON) des lignes concernées est téléchargé automatiquement.</p>`
+    :`<p style="color:#15803d;font-weight:700">✅ Aucune inscription invisible : tout ce qui est en base apparaît dans le planning.</p><button class="btn btn-sm" onclick="orClose()">Fermer</button>`}
+  </div>`;
+  document.body.appendChild(o); orCount();
+}
+function orSel(){ return [...document.querySelectorAll('.or-chk')].filter(c=>c.checked).map(c=>OR.groups[+c.dataset.i]); }
+function orCount(){ const s=orSel(), el=document.getElementById('orCnt'); if(el) el.textContent=s.reduce((a,x)=>a+x.rows.length,0)+' inscription(s) sélectionnée(s) · '+s.length+' créneau(x)'; }
+async function orDelete(){
+  const s=orSel(); const rows=s.flatMap(x=>x.rows); if(!rows.length){ toast('Rien de sélectionné','error'); return; }
+  if(!confirm('Supprimer définitivement '+rows.length+' inscription(s) invisible(s) ?\nUne copie de sauvegarde va être téléchargée d\'abord.')) return;
+  cfgDownload({ type:'wt-inscriptions-supprimees', exporte_le:new Date().toISOString(), inscriptions:rows },'inscriptions_invisibles_supprimees_'+bkStamp()+'.json');
+  const ids=rows.map(r=>r.id); let ok=0;
+  for(let i=0;i<ids.length;i+=100){ const { error }=await sb.from('inscriptions').delete().in('id',ids.slice(i,i+100)); if(error){ toast('⚠️ '+error.message+' ('+ok+' supprimées)','error'); break; } ok+=Math.min(100,ids.length-i); }
+  toast('🧹 '+ok+' inscription(s) supprimée(s)','success'); await load(); try{ renderPlanningGrid(); }catch(e){} orOpen();
+}
+async function orConvert(){
+  const s=orSel().filter(x=>x.conv); const rows=s.flatMap(x=>x.rows); if(!rows.length){ toast('Aucun créneau convertible dans la sélection','error'); return; }
+  if(!confirm('Convertir '+rows.length+' inscription(s) vers le bon format d\'horaire ?')) return;
+  cfgDownload({ type:'wt-inscriptions-avant-conversion', exporte_le:new Date().toISOString(), inscriptions:rows },'inscriptions_avant_conversion_'+bkStamp()+'.json');
+  let ok=0, ko=0;
+  for(const x of s){ const ids=x.rows.map(r=>r.id); const { error }=await sb.from('inscriptions').update({ creneau:x.conv }).in('id',ids); if(error){ ko+=ids.length; console.warn(error); } else ok+=ids.length; }
+  toast('🔁 '+ok+' convertie(s)'+(ko?' · '+ko+' refusée(s) (doublon ?)':''),ko?'error':'success'); await load(); try{ renderPlanningGrid(); }catch(e){} orOpen();
 }
 
 async function backupDownload(){
