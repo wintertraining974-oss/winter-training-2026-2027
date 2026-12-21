@@ -553,9 +553,6 @@ header .user-pill { color: #fff; }
 
 /* ── Planning calendrier (heures à gauche) ── */
 .pc-scroll{ cursor:grab; user-select:none; -webkit-user-select:none; overflow:auto; max-height:calc(100vh - 160px); border:1px solid var(--border); border-radius:10px; background:var(--white); }
-.ag-blk{ touch-action:pan-x pan-y; -webkit-touch-callout:none; }
-.ag-blk.ag-selected{ touch-action:none; }
-#agSelBar{ min-height:34px; }
 .ag-selected{ outline:3px solid #f59e0b !important; outline-offset:-3px; box-shadow:0 0 0 3px rgba(245,158,11,.35) !important; }
 .ag-selected::after{ content:'✓'; position:absolute; left:3px; bottom:2px; background:#f59e0b; color:#fff; border-radius:50%; width:16px; height:16px; font-size:.7rem; line-height:16px; text-align:center; font-weight:800; }
 .ag-del{ position:absolute; right:2px; bottom:2px; z-index:3; border:1px solid var(--border); background:var(--white); border-radius:4px; font-size:.7rem; line-height:1; padding:2px 4px; cursor:pointer; opacity:.85; }
@@ -2150,7 +2147,6 @@ function fqUuid(){ return crypto.randomUUID ? crypto.randomUUID() : (Date.now()+
 const FQ_RESA={ confirmed:{e:'✅',l:'Réservation confirmée',c:'#16a34a'}, unconfirmed:{e:'❌',l:'Date non confirmée',c:'#dc2626'} };
 // Un groupe « hors effectif » (ex. CRRCK, créneaux spécifiques) n'entre pas dans l'effectif présent :
 // ni pour l'ouverture automatique des créneaux, ni dans le total par semaine de la frise.
-function canEditSlots(){ return !!S.isAdmin; }   // séances (créer / déplacer / supprimer / paramètres d'une séance) : super-admin + GESTION SITE
 function canPlanSettings(){ return !!S.isAdmin && !S.isAdmin2; }   // paramètres du planning : super-admin uniquement
 function fqCounts(p){ return !(p && p.summary && p.summary.noCount); }
 function fqResaKey(p){ const r=p&&p.summary&&p.summary.resa; return r==='confirmed'?'confirmed':'unconfirmed'; }
@@ -2659,7 +2655,7 @@ async function fqAutoRegister(p){
       if(!names.length) continue;
       const act=half==='mu'?'muscu':'kayak';
       const chain = half==='mu'
-        ? S.muscuSlots.filter(s=>!getMuscuSlotCfg(k,s).blocked)
+        ? muscuSlotsFor(k).filter(s=>!getMuscuSlotCfg(k,s).blocked)
         : (half==='am'?morningSlots(k):afternoonSlots(k)).filter(s=>!isKayakCross(k,s)&&!getKayakSlotCfg(k,s).blocked);
       if(!chain.length){ sum.unplaced.push({date:k,half}); continue; }
       const elig=names.filter(n=>{ if(alreadyRegisteredInCategory(k,chain[0],act,n)){ sum.dups++; return false; } return true; });
@@ -2831,7 +2827,7 @@ function fqRenderForecast(){
       const n=getSlot(k,s).length;
       if(isKayakCross(k,s)){ kx++; kxN+=n; } else { sl++; slN+=n; }
     });
-    (S.muscuSlots||[]).forEach(s=>{
+    muscuSlotsFor(k).forEach(s=>{
       const cfg=getMuscuSlotCfg(k,s); if(cfg&&cfg.blocked) return;
       gy++; gyN+=getSlot(k,s,'muscu').length;
     });
@@ -5197,23 +5193,8 @@ async function load() {
 
 // ── Config admin (closedDow, customClosed, capacity, ordre créneaux) ──
 
-// GESTION SITE : ne modifie que les clés « séances » ; relit la base juste avant pour ne jamais écraser priorité / réglages du super-admin
-async function saveConfigSlots(){
-  if(!S._cfgLoaded){ toast('⚠️ Configuration non chargée : enregistrement bloqué. Recharge la page.','error'); return; }
-  try{
-    const { data, error:e0 } = await sb.from('config').select('value').eq('key','admin').maybeSingle();
-    if(e0 || !data || !data.value || typeof data.value!=='object'){ toast('⚠️ Impossible de relire la configuration : rien enregistré.','error'); return; }
-    const base = data.value;
-    ['customSlots','kayakSlotConfig','kayakCross','dateCapacity','muscuSlotConfig','muscuSlots','muscuCapacity'].forEach(key=>{ base[key]=JSON.parse(JSON.stringify(S[key]===undefined?(base[key]===undefined?null:base[key]):S[key])); });
-    const { error } = await sb.from('config').upsert({ key:'admin', value:base });
-    if(error){ console.error('saveConfigSlots error', error); toast('⛔ Enregistrement refusé (droits base de données). Contacte le super-admin.','error'); return; }
-    S._cfgRaw = JSON.parse(JSON.stringify(base));
-    showSyncDot(true);
-  }catch(er){ console.error(er); toast('Erreur sauvegarde config','error'); }
-}
 async function saveConfig() {
-  if(!S.isAdmin) return;
-  if(S.isAdmin2) return saveConfigSlots();
+  if(!S.isAdmin || S.isAdmin2) return;
   // Garde-fou : si la config enregistrée n'a pas pu être lue, on n'écrase JAMAIS la base avec les valeurs par défaut.
   if(!S._cfgLoaded){ toast('⚠️ Configuration non chargée : enregistrement bloqué pour ne rien écraser. Recharge la page.','error'); return; }
   try{ cfgBackupPush(S._cfgRaw,'avant modification'); }catch(e){}
@@ -5329,7 +5310,6 @@ function cfgBkOpen(){
       <div style="font-size:.76rem;color:var(--text3);margin:3px 0 8px">Un seul fichier à télécharger, à garder en lieu sûr. En cas de bug, tu le rechargeais ici pour tout remettre.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-sm btn-primary" onclick="backupDownload()">⬇️ Télécharger la sauvegarde complète</button>
-        <button class="btn btn-sm" id="bkXlBtn" style="background:#15803d;color:#fff;border-color:#15803d" title="Un fichier Excel au format Winter Training : une feuille par semaine (lundi → dimanche) avec les séances et les inscrits" onclick="backupExcel()">📗 Télécharger en Excel (1 feuille / semaine)</button>
         ${canPlanSettings()?`<button class="btn btn-sm" onclick="document.getElementById('bkRsFile').click()">⬆️ Restaurer depuis un fichier…</button>
         <input type="file" id="bkRsFile" accept=".json,application/json" style="display:none" onchange="backupRestoreFile(this)">`:''}
       </div>
@@ -5337,7 +5317,6 @@ function cfgBkOpen(){
     ${rows}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-sm" style="border-color:#d97706;color:#b45309" onclick="cfgRebuildFromInscriptions()">🔧 Reconstruire les horaires depuis les inscriptions</button>
-      <button class="btn btn-sm" style="border-color:#dc2626;color:#b91c1c" title="Liste les inscriptions de la base qui ne s'affichent pas dans le planning, pour les convertir ou les supprimer" onclick="orOpen()">🧹 Inscriptions invisibles…</button>
       <button class="btn btn-sm" onclick="cfgExportNow()">⬇️ Exporter la config actuelle</button>
       <button class="btn btn-sm" onclick="document.getElementById('cfgBkFile').click()">⬆️ Importer un fichier…</button>
       <input type="file" id="cfgBkFile" accept=".json,application/json" style="display:none" onchange="cfgRestoreFile(this)">
@@ -5463,290 +5442,6 @@ async function backupBuild(){
   return { type:'wt-sauvegarde', version:1, exporte_le:new Date().toISOString(), par:(S.session&&S.session.user&&S.session.user.email)||'',
     config:S._cfgRaw||null, inscriptions:data||[] };
 }
-// ── Export Excel « Winter Training » : une feuille par semaine (lundi → dimanche), séances + inscrits ──
-function xlLoadLib(){
-  return new Promise((res,rej)=>{
-    if(window.ExcelJS) return res();
-    const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
-    s.onload=()=>res(); s.onerror=()=>rej(new Error("Bibliothèque Excel non chargée (connexion internet ?)")); document.head.appendChild(s);
-  });
-}
-async function backupExcel(){
-  if(!S.isAdmin) return;
-  const btn=document.getElementById('bkXlBtn'); if(btn){ btn.disabled=true; btn.textContent='⏳ Création du fichier…'; }
-  try{
-    await xlLoadLib();
-    const { data, error } = await fetchAllInscriptions(); if(error) throw error;
-    let att=[]; try{ for(let from=0;;from+=1000){ const r=await sb.from('attendance').select('athlete_name,date,type,team_id').order('date').range(from,from+999); if(r.error) throw r.error; att=att.concat(r.data||[]); if(!r.data||r.data.length<1000) break; } }catch(e){ console.warn('suivi non lu',e); toast('⚠️ Suivi non lu : '+(e.message||e)+' — export sans les présences','error'); }
-    let tnames={}; try{ const r=await sb.from('teams').select('id,name'); (r.data||[]).forEach(t=>tnames[t.id]=t.name); }catch(e){}
-    att.forEach(a=>a._team=tnames[a.team_id]||'');
-    const buf = await xlBuild(data||[], att);
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-    a.download='WINTER_TRAINING_974_planning_'+bkStamp()+'.xlsx'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },800);
-    toast('📗 Excel téléchargé : '+(data||[]).length+' inscriptions + '+att.length+' présences (suivi)','success');
-  }catch(e){ console.error(e); toast('⚠️ '+(e.message||e),'error'); }
-  if(btn){ btn.disabled=false; btn.textContent='📗 Télécharger en Excel (1 feuille / semaine)'; }
-}
-async function xlBuild(rows, att){
-  att=att||[];
-  const MOIS=['JANVIER','FÉVRIER','MARS','AVRIL','MAI','JUIN','JUILLET','AOÛT','SEPTEMBRE','OCTOBRE','NOVEMBRE','DÉCEMBRE'];
-  const MC=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
-  const JOURS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
-  // 1) inscriptions regroupées : act|date|slot → [rows]
-  const by={}; let dmin=null, dmax=null;
-  rows.forEach(r=>{
-    const act=(r.activity||'kayak')==='muscu'?'muscu':'kayak', key=act+'|'+r.date+'|'+r.creneau;
-    (by[key]=by[key]||[]).push(r);
-    if(!dmin||r.date<dmin) dmin=r.date; if(!dmax||r.date>dmax) dmax=r.date;
-  });
-  const attBy={}; att.forEach(a=>{ const d=String(a.date).slice(0,10); a.date=d; (attBy[d+'|'+a.type]=attBy[d+'|'+a.type]||new Set()).add(a.athlete_name); if(!dmin||d<dmin) dmin=d; if(!dmax||d>dmax) dmax=d; });
-  const attNames=(k,ty)=>[...(attBy[k+'|'+ty]||[])].sort((a,b)=>String(a).localeCompare(String(b),'fr'));
-  const get=(act,k,sl)=>by[act+'|'+k+'|'+sl]||[];
-  // 2) plage de semaines : saison (23/11/2026 → 14/03/2027) étendue aux données
-  let d0=parseDate('2026-11-23'), d1=parseDate('2027-03-14');
-  if(dmin&&parseDate(dmin)<d0) d0=parseDate(dmin);
-  if(dmax&&parseDate(dmax)>d1) d1=parseDate(dmax);
-  Object.keys(S.customSlots||{}).forEach(k=>{ const d=parseDate(k); if(d<d0) d0=d; if(d>d1) d1=d; });
-  let ws0=weekStart(d0); const weeks=[]; for(let w=new Date(ws0); w<=d1; w=new Date(w.getFullYear(),w.getMonth(),w.getDate()+7)) weeks.push(new Date(w));
-  // 3) créneaux d'un jour (config + créneaux ayant des inscrits)
-  const startOf=sl=>{ const p=pgParseSlot(sl); return p?p[0]:slotStartMinutes(sl); };
-  const kslots=k=>{
-    const set=new Set(allSlots(k)); rows.length&&0;
-    Object.keys(by).forEach(x=>{ if(x.startsWith('kayak|'+k+'|')) set.add(x.slice(('kayak|'+k+'|').length)); });
-    const all=[...set].sort((a,b)=>startOf(a)-startOf(b));
-    return { am:all.filter(s=>startOf(s)<720), pm:all.filter(s=>startOf(s)>=720) };
-  };
-  const mslots=k=>{
-    const set=new Set(S.muscuSlots||[]);
-    Object.keys(by).forEach(x=>{ if(x.startsWith('muscu|'+k+'|')) set.add(x.slice(('muscu|'+k+'|').length)); });
-    const all=[...set].sort((a,b)=>startOf(a)-startOf(b));
-    return { am:all.filter(s=>startOf(s)<720), pm:all.filter(s=>startOf(s)>=720) };
-  };
-  const clock=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
-  const slotLabel=sl=>{ const p=pgParseSlot(sl); return p?clock(p[0])+' - '+clock(p[1]):sl; };
-  const colL=n=>{ let s=''; while(n>0){ const m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; };
-  const thin={style:'thin',color:{argb:'FF9CA3AF'}}, BORD={top:thin,left:thin,bottom:thin,right:thin};
-  const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+c}});
-  const wb=new ExcelJS.Workbook(); wb.creator='WINTER TRAINING Réunion Island'; wb.created=new Date();
-  // ── Feuille Résumé
-  const rs=wb.addWorksheet('Résumé',{views:[{state:'frozen',ySplit:3}]});
-  rs.mergeCells('A1:M1'); rs.getCell('A1').value="WINTER TRAINING 974 — saison 2026-2027 · récapitulatif des inscriptions (export du "+fmtDMY(dk(new Date()))+")";
-  rs.getCell('A1').font={bold:true,size:14}; rs.getRow(1).height=26;
-  rs.addRow([]);
-  const hd=rs.addRow(['Semaine','Date','Jour','Kayak (inscrits)','dont Kayak Cross','Locations kayak','Fitness (inscrits)','Total inscriptions','Remarque','Suivi : kayak','Suivi : Kayak Cross','Suivi : location KX','Suivi : fitness']);
-  hd.eachCell(c=>{ c.font={bold:true,color:{argb:'FFFFFFFF'}}; c.fill=fill('1F3864'); c.alignment={horizontal:'center',vertical:'middle',wrapText:true}; c.border=BORD; }); hd.height=32;
-  [14,12,12,14,14,14,14,14,28,12,12,12,12].forEach((w,i)=>rs.getColumn(i+1).width=w);
-  let tot={k:0,kx:0,loc:0,m:0,sk:0,skx:0,sl:0,sm:0};
-  // ── Une feuille par semaine
-  for(const ws of weeks){
-    const days=[0,1,2,3,4,5,6].map(i=>new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+i));
-    const keys=days.map(dk);
-    const we=days[6];
-    let name = ws.getMonth()===we.getMonth() ? (ws.getDate()+' au '+we.getDate()+' '+MC[ws.getMonth()]) : (ws.getDate()+' '+MC[ws.getMonth()]+' au '+we.getDate()+' '+MC[we.getMonth()]);
-    name=name.replace(/\./g,'');
-    const sh=wb.addWorksheet(name.slice(0,31),{views:[{state:'frozen',xSplit:2,ySplit:5,showGridLines:false}],pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,paperSize:9}});
-    const plan=days.map((d,i)=>{ const k=keys[i], ks=kslots(k), ms=mslots(k); return { d,k, ks,ms, ns:Math.max(1,4,ks.am.length,ks.pm.length,ms.am.length,ms.pm.length), closed:isClosed(d) }; });
-    // colonnes : A libellé, B place, puis pour chaque jour 2 colonnes par créneau + 1 colonne de séparation
-    sh.getColumn(1).width=17; sh.getColumn(2).width=6;
-    let col=3; plan.forEach(p=>{ p.c0=col; col+=p.ns*2; for(let c=p.c0;c<col;c+=2){ sh.getColumn(c).width=24; sh.getColumn(c+1).width=6.5; } sh.getColumn(col).width=2; col+=1; });
-    const lastCol=col-2;
-    sh.mergeCells(1,1,1,Math.max(lastCol,12));
-    const t=sh.getCell(1,1); t.value="Stade d'eaux vives intercommunal Ste-Suzanne — WINTER TRAINING 974 · semaine du "+fmtDMY(keys[0])+" au "+fmtDMY(keys[6]);
-    t.font={bold:true,size:14}; t.alignment={vertical:'middle'}; sh.getRow(1).height=30;
-    // en-têtes jour
-    plan.forEach(p=>{
-      const c1=p.c0, c2=p.c0+p.ns*2-1, d=p.d;
-      [[3,MOIS[d.getMonth()],'1F3864'],[4,d.getDate(),'1F3864'],[5,JOURS[(d.getDay()+6)%7],'D9E2F3']].forEach(([r,v,bg])=>{
-        sh.mergeCells(r,c1,r,c2); const c=sh.getCell(r,c1); c.value=v; c.fill=fill(bg); c.alignment={horizontal:'center',vertical:'middle'};
-        c.font={bold:true,size:r===4?16:11,color:{argb:r===5?'FF000000':'FFFFFFFF'}}; c.border=BORD;
-      });
-      if(p.closed){ const lbl=closedLabel(p.d)||'Fermé'; sh.getCell(5,c1).value=JOURS[(d.getDay()+6)%7]+' — '+String(lbl).replace(/^[^\wÀ-ÿ]+/,''); sh.getCell(5,c1).fill=fill('F4B6B6'); }
-    });
-    sh.getRow(4).height=24;
-    let r=6;
-    // bloc générique (kayak ou fitness) pour une moitié de journée
-    const block=(label,act,half,minRows)=>{
-      let N=minRows;
-      plan.forEach(p=>{ (act==='kayak'?p.ks:p.ms)[half].forEach(sl=>{ N=Math.max(N,cap(sl,p.k,act),get(act,p.k,sl).length); }); });
-      const hasAny=plan.some(p=>(act==='kayak'?p.ks:p.ms)[half].length);
-      if(!hasAny) return;
-      const rH=r, rS=r+1, rC=r+2, r1=r+3;
-      // libellé à gauche
-      sh.mergeCells(rH,1,rC,2); const L=sh.getCell(rH,1); L.value=label; L.font={bold:true}; L.fill=fill(act==='kayak'?'FFFF00':'93C47D'); L.alignment={horizontal:'center',vertical:'middle',wrapText:true}; L.border=BORD;
-      sh.getRow(rH).height=40; sh.getRow(rS).height=20; sh.getRow(rC).height=20;
-      plan.forEach(p=>{
-        const list=(act==='kayak'?p.ks:p.ms)[half];
-        for(let i=0;i<p.ns;i++){
-          const c=p.c0+i*2, sl=list[i];
-          sh.mergeCells(rH,c,rH,c+1); sh.mergeCells(rS,c,rS,c+1);
-          const h=sh.getCell(rH,c), sm=sh.getCell(rS,c);
-          h.alignment=sm.alignment={horizontal:'center',vertical:'middle',wrapText:true};
-          if(!sl){ h.fill=sm.fill=fill('EDEDED'); [rH,rS].forEach(rr=>[c,c+1].forEach(cc=>sh.getCell(rr,cc).border=BORD)); sh.getCell(rC,c).value='Name/Surname'; sh.getCell(rC,c+1).value='Nat.'; [c,c+1].forEach(cc=>{ const x=sh.getCell(rC,cc); x.font={bold:true,color:{argb:'FF9CA3AF'}}; x.fill=fill('F3F3F3'); x.border=BORD; x.alignment={horizontal:'center'}; }); continue; }
-          const ins=get(act,p.k,sl), cp=cap(sl,p.k,act);
-          let kind='', bg=act==='kayak'?'C9DAF8':'D9EAD3', blocked=false;
-          if(act==='kayak'){ const cfg=getKayakSlotCfg(p.k,sl); blocked=!!cfg.blocked; if(isMixedSlot(p.k,sl)){ kind='Kayak Cross / Slalom'; bg='D9D2E9'; } else if(isKayakCross(p.k,sl)){ kind='Kcross'; bg='F9CB9C'; } else kind='Slalom'; if(cfg.label) kind+=' · '+cfg.label; }
-          else { const cfg=getMuscuSlotCfg(p.k,sl); blocked=!!cfg.blocked; kind='Fitness'; }
-          h.value=slotLabel(sl)+'\n'+kind+(blocked?' — BLOQUÉ':'');
-          h.font={bold:true}; h.fill=fill(blocked?'D9D9D9':bg);
-          const nloc=ins.filter(a=>a.kayak_rental).length;
-          sm.value=ins.length+' / '+cp+' inscrits'+(act==='kayak'&&nloc?' · 🛶 '+nloc+' location'+(nloc>1?'s':''):'');
-          sm.font={bold:true,size:9,color:{argb:ins.length>=cp?'FFB91C1C':'FF374151'}}; sm.fill=fill('F2F2F2');
-          [rH,rS].forEach(rr=>[c,c+1].forEach(cc=>sh.getCell(rr,cc).border=BORD));
-          sh.getCell(rC,c).value='Name/Surname'; sh.getCell(rC,c+1).value='Nat.';
-          [c,c+1].forEach(cc=>{ const x=sh.getCell(rC,cc); x.font={bold:true}; x.fill=fill('E7E6E6'); x.border=BORD; x.alignment={horizontal:'center',vertical:'middle'}; });
-          for(let j=0;j<N;j++){
-            const nc=sh.getCell(r1+j,c), ac=sh.getCell(r1+j,c+1), a=ins[j];
-            nc.border=ac.border=BORD; nc.alignment={vertical:'middle'}; ac.alignment={horizontal:'center',vertical:'middle'};
-            if(j>=cp){ nc.fill=ac.fill=fill('D9D9D9'); }
-            else if(blocked){ nc.fill=ac.fill=fill('EFEFEF'); }
-            else if(a){ nc.fill=ac.fill=fill(a.kayak_rental?'FCE4D6':(act==='kayak'?'E2F0D9':'E2F0D9')); }
-            if(a){
-              let v=a.nom||''; if(act==='kayak' && isMixedSlot(p.k,sl)) v+=' ['+(a.discipline==='kx'?'KX':'Slalom')+']';
-              if(a.kayak_rental) v+=' 🛶'+(a.kayak_model?' '+a.kayak_model:' loc.');
-              nc.value=v; ac.value=a.nationalite||'';
-              if(a.role && a.role!=='Athlète' && a.role!=='athlete') nc.font={italic:true};
-            }
-          }
-        }
-      });
-      // numéros de place + libellés « minimum / compléter »
-      for(let j=0;j<N;j++){ const x=sh.getCell(r1+j,2); x.value=j+1; x.alignment={horizontal:'center'}; x.border=BORD; x.fill=fill(act==='kayak'&&j<6?'B6D7A8':'F3F3F3'); }
-      if(act==='kayak' && N>6){
-        sh.mergeCells(r1,1,r1+5,1); const m=sh.getCell(r1,1); m.value='Minimum number to open a slot'; m.fill=fill('B6D7A8');
-        sh.mergeCells(r1+6,1,r1+N-1,1); const f=sh.getCell(r1+6,1); f.value='Try to fill the slots as much as you can'; 
-        [m,f].forEach(x=>{ x.alignment={horizontal:'center',vertical:'middle',wrapText:true}; x.border=BORD; x.font={size:9}; });
-      }
-      r=r1+N+1;
-    };
-    block('KAYAK\nMatin','kayak','am',23);
-    block('KAYAK\nAprès-midi','kayak','pm',23);
-    block('FITNESS\nMatin','muscu','am',8);
-    block('FITNESS\nAprès-midi','muscu','pm',8);
-    // présences réelles (Suivi) : par demi-journée et par type
-    const ABL=(label,types)=>{
-      const has=plan.some(p=>types.some(t=>attNames(p.k,t.k).length)); if(!has) return;
-      let N=10; plan.forEach(p=>types.forEach(t=>{ N=Math.max(N,attNames(p.k,t.k).length); }));
-      const rH=r, rC=r+1, r1=r+2;
-      sh.mergeCells(rH,1,rC,2); const L=sh.getCell(rH,1); L.value=label; L.font={bold:true,color:{argb:'FFFFFFFF'}}; L.fill=fill('7030A0'); L.alignment={horizontal:'center',vertical:'middle',wrapText:true}; L.border=BORD;
-      sh.getRow(rH).height=34;
-      plan.forEach(p=>{ for(let i=0;i<p.ns;i++){
-        const c=p.c0+i*2, t=types[i];
-        sh.mergeCells(rH,c,rH,c+1); const h=sh.getCell(rH,c); h.alignment={horizontal:'center',vertical:'middle',wrapText:true}; h.border=BORD; sh.getCell(rH,c+1).border=BORD;
-        const nm=t?attNames(p.k,t.k):[];
-        if(!t){ h.fill=fill('EDEDED'); }
-        else { h.value=t.l+'\n'+nm.length+' présent'+(nm.length>1?'s':''); h.font={bold:true}; h.fill=fill(t.bg); }
-        [c,c+1].forEach(cc=>{ const x=sh.getCell(rC,cc); x.fill=fill('E7E6E6'); x.border=BORD; x.font={bold:true}; x.alignment={horizontal:'center'}; });
-        sh.getCell(rC,c).value=t?'Name/Surname':''; sh.getCell(rC,c+1).value=t?'Équipe':'';
-        for(let j=0;j<N;j++){ const nc=sh.getCell(r1+j,c), tc=sh.getCell(r1+j,c+1); nc.border=tc.border=BORD; tc.font={size:8}; if(nm[j]){ nc.value=nm[j]; nc.fill=tc.fill=fill(t.bg); } }
-      } });
-      for(let j=0;j<N;j++){ const x=sh.getCell(r1+j,2); x.value=j+1; x.alignment={horizontal:'center'}; x.border=BORD; x.fill=fill('F3F3F3'); }
-      r=r1+N+1;
-    };
-    ABL('PRÉSENCES RÉELLES (Suivi)\nMatin',[{k:'kayak',l:'Kayak',bg:'C9DAF8'},{k:'kayak_cross',l:'Kayak Cross',bg:'F9CB9C'},{k:'kayak_cross_rental',l:'Location Kayak Cross',bg:'FFD966'},{k:'muscu',l:'Fitness',bg:'D9EAD3'}]);
-    ABL('PRÉSENCES RÉELLES (Suivi)\nAprès-midi',[{k:'kayak_pm',l:'Kayak',bg:'C9DAF8'},{k:'kayak_cross_pm',l:'Kayak Cross',bg:'F9CB9C'},{k:'kayak_cross_rental_pm',l:'Location Kayak Cross',bg:'FFD966'}]);
-    // résumé
-    plan.forEach(p=>{
-      let k=0,kx=0,loc=0,m=0;
-      Object.keys(by).forEach(x=>{ if(x.startsWith('kayak|'+p.k+'|')){ const sl=x.slice(('kayak|'+p.k+'|').length); by[x].forEach(a=>{ k++; if(a.kayak_rental) loc++; if(entryIsKx(p.k,sl,{discipline:a.discipline})) kx++; }); } else if(x.startsWith('muscu|'+p.k+'|')) m+=by[x].length; });
-      const sk=attNames(p.k,'kayak').length+attNames(p.k,'kayak_pm').length, skx=attNames(p.k,'kayak_cross').length+attNames(p.k,'kayak_cross_pm').length, sl=attNames(p.k,'kayak_cross_rental').length+attNames(p.k,'kayak_cross_rental_pm').length, sm=attNames(p.k,'muscu').length;
-      tot.sk+=sk; tot.skx+=skx; tot.sl+=sl; tot.sm+=sm;
-      tot.k+=k; tot.kx+=kx; tot.loc+=loc; tot.m+=m;
-      const idx=plan.indexOf(p);
-      const row=rs.addRow([idx===0?name:'',fmtDMY(p.k),JOURS[idx],k,kx,loc,m,k+m,p.closed?('Fermé'+(closedLabel(p.d)?' — '+String(closedLabel(p.d)).replace(/^[^\wÀ-ÿ]+/,''):'')):'',sk,skx,sl,sm]);
-      row.eachCell({includeEmpty:true},(c,n)=>{ c.border=BORD; if((n>=4&&n<=8)||n>=10) c.alignment={horizontal:'center'}; if(p.closed) c.fill=fill('FDE9E9'); });
-      if(idx===0) row.getCell(1).font={bold:true};
-      if(idx===6){ row.eachCell({includeEmpty:true},c=>{ c.border={...BORD,bottom:{style:'medium',color:{argb:'FF1F3864'}}}; }); }
-    });
-  }
-  const tr=rs.addRow(['TOTAL SAISON','','',tot.k,tot.kx,tot.loc,tot.m,tot.k+tot.m,'',tot.sk,tot.skx,tot.sl,tot.sm]);
-  tr.eachCell({includeEmpty:true},c=>{ c.font={bold:true}; c.fill=fill('D9E2F3'); c.border=BORD; c.alignment={horizontal:'center'}; });
-  const flat=(title,head,data,widths)=>{
-    const f=wb.addWorksheet(title,{views:[{state:'frozen',ySplit:1}]});
-    const h=f.addRow(head); h.eachCell(c=>{ c.font={bold:true,color:{argb:'FFFFFFFF'}}; c.fill=fill('1F3864'); c.border=BORD; c.alignment={vertical:'middle'}; });
-    data.forEach(r=>f.addRow(r)); widths.forEach((w,i)=>f.getColumn(i+1).width=w);
-    f.autoFilter={from:{row:1,column:1},to:{row:1,column:head.length}};
-  };
-  const TL={kayak:'Kayak matin',kayak_pm:'Kayak après-midi',kayak_cross:'Kayak Cross matin',kayak_cross_pm:'Kayak Cross après-midi',kayak_cross_rental:'Location KX matin',kayak_cross_rental_pm:'Location KX après-midi',muscu:'Fitness'};
-  const sortedIns=[...rows].sort((a,b)=>String(a.date).localeCompare(String(b.date))||startOf(a.creneau||'')-startOf(b.creneau||'')||String(a.nom).localeCompare(String(b.nom),'fr'));
-  flat('Liste inscriptions',['Date','Jour','Créneau','Activité','Type de séance','Nom Prénom','Nationalité','Location kayak','Modèle','Référent / groupe'],
-    sortedIns.map(r=>{ const act=(r.activity||'kayak')==='muscu'?'muscu':'kayak', d=parseDate(r.date); const ty=act==='muscu'?'Fitness':(isMixedSlot(r.date,r.creneau)?(r.discipline==='kx'?'Kayak Cross (mixte)':'Slalom (mixte)'):(isKayakCross(r.date,r.creneau)?'Kayak Cross':'Slalom'));
-      return [fmtDMY(r.date),JOURS[(d.getDay()+6)%7],slotLabel(r.creneau||''),act==='muscu'?'Fitness':'Kayak',ty,r.nom||'',r.nationalite||'',r.kayak_rental?'Oui':'',r.kayak_model||'',r.referent_name||'']; }),
-    [12,11,14,10,20,30,12,12,14,24]);
-  const sortedAtt=[...att].sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.type).localeCompare(String(b.type))||String(a.athlete_name).localeCompare(String(b.athlete_name),'fr'));
-  flat('Liste suivi (présences)',['Date','Jour','Type','Nom Prénom','Équipe'],
-    sortedAtt.map(a=>{ const d=parseDate(a.date); return [fmtDMY(a.date),JOURS[(d.getDay()+6)%7],TL[a.type]||a.type,a.athlete_name||'',a._team||'']; }),
-    [12,11,28,30,24]);
-  return await wb.xlsx.writeBuffer();
-}
-
-// ── Inscriptions « invisibles » : présentes en base mais sur un créneau absent du planning ──
-function orNorm(cr){   // « 8:00 - 9:00 » → « 8h-9h »
-  const m=/^\s*0?(\d{1,2}):(\d{2})\s*[-–]\s*0?(\d{1,2}):(\d{2})\s*$/.exec(String(cr||'')); if(!m) return null;
-  return (m[1]+'h'+m[2]+'-'+m[3]+'h'+m[4]).replace(/h00/g,'h');
-}
-var OR = { rows:[], groups:[] };
-function orClose(){ const o=document.getElementById('orOv'); if(o) o.remove(); }
-async function orOpen(){
-  if(!canPlanSettings()) return;
-  if(!S._cfgLoaded){ toast('Configuration non chargée : recharge la page.','error'); return; }
-  const { data, error } = await fetchAllInscriptions(); if(error){ toast('⚠️ '+(error.message||error),'error'); return; }
-  const orphans=[];
-  (data||[]).forEach(r=>{
-    const act=(r.activity||'kayak')==='muscu'?'muscu':'kayak';
-    const d=parseDate(r.date);
-    const visible = act==='muscu' ? (S.muscuSlots||[]).includes(r.creneau) : (allSlots(r.date).includes(r.creneau));
-    const inRange = d>=START && d<=END;
-    if(!visible || !inRange) orphans.push({ r, act, why: !inRange?'hors saison':'créneau absent du planning' });
-  });
-  const g={}; orphans.forEach(o=>{ const k=o.act+'|'+o.r.date+'|'+o.r.creneau; (g[k]=g[k]||{ act:o.act, date:o.r.date, creneau:o.r.creneau, why:o.why, rows:[] }).rows.push(o.r); });
-  OR.groups=Object.values(g).sort((a,b)=>a.date.localeCompare(b.date)||a.creneau.localeCompare(b.creneau));
-  OR.groups.forEach(x=>{ const n=orNorm(x.creneau); x.conv = (n && (x.act==='muscu'?(S.muscuSlots||[]).includes(n):allSlots(x.date).includes(n))) ? n : null; });
-  orRender(data.length);
-}
-function orRender(total){
-  orClose();
-  const gs=OR.groups, nIns=gs.reduce((a,x)=>a+x.rows.length,0);
-  const rows=gs.map((x,i)=>`<tr style="border-bottom:1px solid var(--border)">
-    <td><input type="checkbox" class="or-chk" data-i="${i}" checked onchange="orCount()"></td>
-    <td style="white-space:nowrap">${esc(fmtDMY(x.date))}</td><td style="white-space:nowrap">${esc(x.creneau)}</td>
-    <td>${x.act==='muscu'?'Fitness':'Kayak'}</td><td style="text-align:center;font-weight:700">${x.rows.length}</td>
-    <td style="font-size:.72rem;color:var(--text3)">${esc(x.rows.slice(0,3).map(r=>r.nom).join(', '))}${x.rows.length>3?'…':''}${x.conv?` <b style="color:#15803d">· convertible en ${esc(x.conv)}</b>`:''}</td></tr>`).join('');
-  const o=document.createElement('div'); o.id='orOv';
-  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100001;display:flex;align-items:center;justify-content:center;padding:12px';
-  o.innerHTML=`<div style="background:var(--white);border-radius:12px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:16px">
-    <h3 style="margin:0 0 4px">🧹 Inscriptions invisibles dans le planning</h3>
-    <p style="font-size:.78rem;color:var(--text3);margin:0 0 10px">Sur ${total} inscriptions en base, <b>${nIns}</b> (${gs.length} créneaux) sont sur un créneau qui n'existe pas dans le planning ou hors saison. Celles que tu vois dans l'agenda ne sont jamais touchées.</p>
-    ${gs.length?`<div style="overflow:auto;max-height:50vh"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><tr style="text-align:left"><th><input type="checkbox" checked onchange="document.querySelectorAll('.or-chk').forEach(c=>c.checked=this.checked);orCount()"></th><th>Date</th><th>Créneau</th><th>Activité</th><th>Nb</th><th>Exemples</th></tr>${rows}</table></div>
-    <div id="orCnt" style="margin:8px 0;font-size:.8rem;font-weight:700"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-sm" style="background:#15803d;color:#fff" onclick="orConvert()">🔁 Convertir les « convertibles » (garde les inscrits)</button>
-      <button class="btn btn-sm" style="background:#dc2626;color:#fff" onclick="orDelete()">🗑 Supprimer la sélection</button>
-      <button class="btn btn-sm" style="margin-left:auto" onclick="orClose()">Fermer</button></div>
-    <p style="font-size:.72rem;color:var(--text3);margin:8px 0 0">Avant toute suppression ou conversion, un fichier de sauvegarde (JSON) des lignes concernées est téléchargé automatiquement.</p>`
-    :`<p style="color:#15803d;font-weight:700">✅ Aucune inscription invisible : tout ce qui est en base apparaît dans le planning.</p><button class="btn btn-sm" onclick="orClose()">Fermer</button>`}
-  </div>`;
-  document.body.appendChild(o); orCount();
-}
-function orSel(){ return [...document.querySelectorAll('.or-chk')].filter(c=>c.checked).map(c=>OR.groups[+c.dataset.i]); }
-function orCount(){ const s=orSel(), el=document.getElementById('orCnt'); if(el) el.textContent=s.reduce((a,x)=>a+x.rows.length,0)+' inscription(s) sélectionnée(s) · '+s.length+' créneau(x)'; }
-async function orDelete(){
-  const s=orSel(); const rows=s.flatMap(x=>x.rows); if(!rows.length){ toast('Rien de sélectionné','error'); return; }
-  if(!confirm('Supprimer définitivement '+rows.length+' inscription(s) invisible(s) ?\nUne copie de sauvegarde va être téléchargée d\'abord.')) return;
-  cfgDownload({ type:'wt-inscriptions-supprimees', exporte_le:new Date().toISOString(), inscriptions:rows },'inscriptions_invisibles_supprimees_'+bkStamp()+'.json');
-  const ids=rows.map(r=>r.id); let ok=0;
-  for(let i=0;i<ids.length;i+=100){ const { error }=await sb.from('inscriptions').delete().in('id',ids.slice(i,i+100)); if(error){ toast('⚠️ '+error.message+' ('+ok+' supprimées)','error'); break; } ok+=Math.min(100,ids.length-i); }
-  toast('🧹 '+ok+' inscription(s) supprimée(s)','success'); await load(); try{ renderPlanningGrid(); }catch(e){} orOpen();
-}
-async function orConvert(){
-  const s=orSel().filter(x=>x.conv); const rows=s.flatMap(x=>x.rows); if(!rows.length){ toast('Aucun créneau convertible dans la sélection','error'); return; }
-  if(!confirm('Convertir '+rows.length+' inscription(s) vers le bon format d\'horaire ?')) return;
-  cfgDownload({ type:'wt-inscriptions-avant-conversion', exporte_le:new Date().toISOString(), inscriptions:rows },'inscriptions_avant_conversion_'+bkStamp()+'.json');
-  let ok=0, ko=0;
-  for(const x of s){ const ids=x.rows.map(r=>r.id); const { error }=await sb.from('inscriptions').update({ creneau:x.conv }).in('id',ids); if(error){ ko+=ids.length; console.warn(error); } else ok+=ids.length; }
-  toast('🔁 '+ok+' convertie(s)'+(ko?' · '+ko+' refusée(s) (doublon ?)':''),ko?'error':'success'); await load(); try{ renderPlanningGrid(); }catch(e){} orOpen();
-}
-
 async function backupDownload(){
   if(!S.isAdmin) return;
   try{ const b=await backupBuild(); cfgDownload(b,'sauvegarde_planning_'+bkStamp()+'.json'); toast('💾 Sauvegarde téléchargée : '+b.inscriptions.length+' inscriptions + séances','success'); }
@@ -6163,7 +5858,7 @@ function pgDayHeadExtra(d,k){
   }
   const reason = S.customClosed[k]===true ? closedReasonLabel(k) : '';
   if(reason) h += `<br><span style="display:inline-block;margin-top:2px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.92);color:#b91c1c;font-size:.6rem;font-weight:800">${esc(reason)}</span>`;
-  if(canEditSlots() && _pgActivity==='kayak' && !isClosed(d)){
+  if(canPlanSettings() && _pgActivity==='kayak' && !isClosed(d)){
     h += `<br><button type="button" title="Ajouter une séance ce jour" onclick="event.stopPropagation();pgAddSlotSheet('${k}','')" style="margin-top:3px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.18);color:inherit;border-radius:5px;font-size:.62rem;line-height:1;padding:2px 6px;cursor:pointer;font-weight:800">＋</button>`;
   }
   if(S.isAdmin){
@@ -6628,7 +6323,7 @@ function renderMuscuDayPanel(){
     h+=`<div style="padding:28px;text-align:center;color:var(--text3)">${t('closedMsg')}</div>`;
   } else {
     h+=`<div class="slots-body"><div class="slot-group">`;
-    S.muscuSlots.forEach(slot=>{
+    muscuSlotsFor(k).forEach(slot=>{
       const cfg = getMuscuSlotCfg(k, slot);
       const isBlocked = cfg.blocked;
       const label = cfg.label || '';
@@ -6669,6 +6364,21 @@ function renderMuscuDayPanel(){
 }
 
 // Helper : renvoie la config d'un créneau muscu (jamais null)
+// Créneaux de musculation visibles ce jour-là : S.muscuSlots (global) moins ceux « retirés » pour cette date (non définitif)
+function isMuscuHidden(dateK, slot){ const c=(S.muscuSlotConfig[dateK]||{})[slot]; return !!(c && c.hidden); }
+function muscuSlotsFor(dateK){ return (S.muscuSlots||[]).filter(sl=>!isMuscuHidden(dateK,sl)); }
+async function msHideDay(dateK, slot, hide){
+  if(!S.isAdmin) return;
+  const lab = parseDate(dateK).toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long'});
+  if(hide){
+    const n = (getSlot(dateK,slot,'muscu')||[]).length;
+    if(!confirm(`Retirer le créneau ${slot} du ${lab} uniquement ?\n\nLes autres jours ne changent pas. Ce n'est pas définitif : tu pourras le remettre.`+(n?`\n${n} inscription(s) restent enregistrées mais ne seront plus affichées tant que le créneau est retiré.`:''))) return;
+  }
+  getMuscuSlotCfg(dateK,slot).hidden = !!hide;
+  await saveConfig();
+  render();
+  toast(hide?`🙈 Créneau ${slot} retiré du ${lab}`:`↩ Créneau ${slot} remis le ${lab}`,'success');
+}
 function getMuscuSlotCfg(dateK, slot){
   if(!S.muscuSlotConfig[dateK]) S.muscuSlotConfig[dateK]={};
   if(!S.muscuSlotConfig[dateK][slot]) S.muscuSlotConfig[dateK][slot]={ blocked:false, label:'' };
@@ -6918,7 +6628,7 @@ async function blToggleExclusive(slot){
 
 // Supprime un créneau (séance) sur un ou plusieurs jours : inscrits retirés, créneau enlevé, config enregistrée
 async function kxDeleteSlotDays(days, slot){
-  if(!canEditSlots() || !days || !days.length) return;
+  if(!canPlanSettings() || !days || !days.length) return;
   const tot=days.reduce((a,k)=>a+getSlot(k,slot,'kayak').length,0);
   const where = days.length>1 ? days.length+' jours' : fmtDMY(days[0]);
   if(!confirm('Supprimer le créneau '+slot+' ('+where+') ?'+(tot?'\n'+tot+' inscrit(s) seront retirés.':''))) return;
@@ -7149,6 +6859,8 @@ function renderAdminMuscuHoursList(){
       </select>
       <button class="btn btn-sm" style="background:#dc2626;color:#fff" ${dis} onclick="msApplyDayParams('block')">🚫 Bloquer</button>
       <button class="btn btn-sm" style="background:#16a34a;color:#fff" ${dis} onclick="msApplyDayParams('unblock')">🔓 Débloquer</button>
+      <button class="btn btn-sm" style="background:#475569;color:#fff" ${dis} title="Retire le créneau seulement sur la portée choisie (non définitif)" onclick="msApplyDayParams('hide')">🙈 Retirer (non définitif)</button>
+      <button class="btn btn-sm" ${dis} onclick="msApplyDayParams('show')">↩ Remettre</button>
       <select id="msLabel" class="field" style="width:auto;font-size:.78rem;padding:4px 6px" onchange="MS_LABV=this.value">
         <option value="" ${!MS_LABV?'selected':''}>— Sans étiquette</option>
         <option value="CRRCK" ${MS_LABV==='CRRCK'?'selected':''}>CRRCK</option>
@@ -7201,10 +6913,12 @@ async function msApplyDayParams(kind){
   const dates=msScopeDates(scope);
   if(!dates.length){ toast("Sélectionne d'abord un jour dans le calendrier pour cette portée.",'error'); return; }
   const scopeTxt={day:'le jour sélectionné',week:'la semaine du jour sélectionné',month:'le mois du jour sélectionné',season:'toute la saison'}[scope];
-  const verb = kind==='block'?'Bloquer':kind==='unblock'?'Débloquer':(lbl?`Mettre l'étiquette ${lbl} sur`:"Retirer l'étiquette de");
+  const verb = kind==='block'?'Bloquer':kind==='unblock'?'Débloquer':kind==='hide'?'Retirer (non définitif, sans supprimer le créneau des autres jours)':kind==='show'?'Remettre':(lbl?`Mettre l'étiquette ${lbl} sur`:"Retirer l'étiquette de");
   if(!confirm(`${verb} :\n• ${sel.join('\n• ')}\n\nsur ${scopeTxt} (${dates.length} jour(s)) ?`)) return;
   dates.forEach(k=>sel.forEach(x=>{
     if(kind==='block') getMuscuSlotCfg(k,x).blocked=true;
+    else if(kind==='hide') getMuscuSlotCfg(k,x).hidden=true;
+    else if(kind==='show'){ const e=(S.muscuSlotConfig[k]||{})[x]; if(e) e.hidden=false; }
     else { const e=(S.muscuSlotConfig[k]||{})[x]; if(kind==='unblock'){ if(e) e.blocked=false; } else if(lbl || e){ getMuscuSlotCfg(k,x).label=lbl; } }
   }));
   await saveConfig();
@@ -7424,6 +7138,7 @@ function renderMuscuSlotParams(){
         onclick="toggleMuscuBlock('${k}','${slot}')">
         ${isBlocked?'🔓 Unblock':'🚫 Block'}
       </button>
+      <button class="btn btn-sm" style="font-size:.72rem;white-space:nowrap${cfg.hidden?';background:#475569;color:#fff':''}" title="Retirer ce créneau ce jour seulement (non définitif)" onclick="msHideDay('${k}','${slot}',${cfg.hidden?'false':'true'})">${cfg.hidden?'↩ Remettre ce jour':'🙈 Retirer ce jour'}</button>
     </div>`;
   });
   el.innerHTML = h;
@@ -7565,7 +7280,7 @@ function renderPlanningGrid(){
   const today = dk(new Date());
 
   // Slots selon l'activité
-  const getSlots = (dateK) => isKayak ? allSlots(dateK) : S.muscuSlots;
+  const getSlots = (dateK) => isKayak ? allSlots(dateK) : muscuSlotsFor(dateK);
 
   // Blocs : chaque semaine = [Lun–Ven] + [Sam–Dim]. Chaque bloc réécrit ses propres horaires
   // (union des créneaux de SES jours seulement) → planning plus compact et lisible.
@@ -7613,7 +7328,7 @@ function renderPlanningGrid(){
   // Bouton impression planning semaine
   html += `<div class="pg-print" style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn btn-sm" onclick="pgFull()">⛶ Pleine page</button>
-    ${(canEditSlots()||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
+    ${(canPlanSettings()||S.isReadonly||S.isResp)?`<button class="btn btn-sm" style="background:#7c3aed;color:white" onclick="effOpen()">📊 ${L('Effectifs','Headcount')}</button>`:''}
     <!-- Pas de boutons d'impression pour les personnes qui s'inscrivent : l'impression reste dans l'espace Impression (admin / accueil). -->
     ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0f172a;color:white" onclick="histOpen()">📜 ${L('Historique','History')}</button>`:''}
     ${canPlanSettings()?`<button class="btn btn-sm" style="background:#0369a1;color:white" onclick="diagOpen()">🔎 ${L('Diagnostic','Check')}</button>`:''}
@@ -7689,7 +7404,7 @@ function renderPlanningGrid(){
       const slotExists = getSlots(k).includes(slot);
 
       if(closed||!slotExists){
-        const plus = (!closed && isKayak && canEditSlots() && !outOfRange(d))
+        const plus = (!closed && isKayak && canPlanSettings() && !outOfRange(d))
           ? `<button type="button" title="Ajouter une séance ${esc(slot)}" onclick="event.stopPropagation();pgAddSlotSheet('${k}','${esc(slot)}')" style="border:1.5px dashed #9ca3af;background:transparent;color:#6b7280;border-radius:6px;width:100%;padding:4px 0;font-size:.95rem;font-weight:800;cursor:pointer;line-height:1">＋</button>`
           : '<span class="pg-empty">—</span>';
         html+=`<td class="pg-cell${closed?' pg-cell-closed':''}"><div class="pg-cell">${plus}</div></td>`;
@@ -7860,11 +7575,11 @@ function pgCalHtml(isKayak){
   AG_PH = PC.zoom || 96;                  // hauteur d'une heure (px) : le glisser-déposer utilise la même valeur
   const LOC = LOCALE(), act = isKayak ? 'kayak' : 'muscu', PH = AG_PH;
   const today = dk(new Date());
-  const canDrag = canEditSlots();
+  const canDrag = canPlanSettings();
   if(AG.selAct!==act){ AG.sel.clear(); AG.selAct=act; }
   const clickable = S.isAdmin || !S.isReadonly;
   const days = []; for(let i=0;i<7;i++) days.push(new Date(PC.week.getFullYear(),PC.week.getMonth(),PC.week.getDate()+i));
-  const slotsOf = k => isKayak ? allSlots(k) : (S.muscuSlots||[]);
+  const slotsOf = k => isKayak ? allSlots(k) : muscuSlotsFor(k);
 
   // plage horaire : 7h-18h (règle des séances kayak) ; étendue si une séance (fitness) sort de cette plage
   let t0 = AG_BT0, t1 = AG_BT1;
@@ -7939,9 +7654,9 @@ function pgCalHtml(isKayak){
       }
       const title = `${sl} · ${aths.length}/${c}${kx?(mixed?' · KX et SLALOM':' · Kayak Cross'):''}${aths.length?'\n'+aths.map(a=>a.name).join(', '):''}\n${S.isAdmin?'Gérer cette séance':(_pgMulti.on?'Sélectionner':'Inscrire ma team')}`;
       const geo = `left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;`;
-      const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" data-act="${act}" style="${geo}cursor:grab` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
+      const drag = canDrag ? ` ag-blk" data-k="${k}" data-s="${esc(sl)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}" data-act="${act}" style="${geo}cursor:grab;touch-action:none` : `" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} style="${geo}${clickable?'':'cursor:default'}`;
       blocks += `<div class="${cls}${drag}" title="${esc(title)}">
-        ${canDrag?`<button type="button" class="ag-del pc-q" title="Supprimer cette séance" onclick="event.stopPropagation();${isKayak?`kxDeleteSlotDays(['${k}'],'${esc(sl)}')`:`msDeleteSel(['${esc(sl)}'])`}">🗑</button><div class="ag-rz-t" title="Tire pour changer l'heure de début" style="position:absolute;left:0;right:0;top:0;height:6px;cursor:ns-resize;touch-action:none"></div><div class="ag-rz" title="Tire pour changer l'heure de fin" style="position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;touch-action:none"></div>`:''}
+        ${canDrag?`<button type="button" class="ag-del pc-q" title="${isKayak?'Supprimer cette séance':'Retirer ce créneau pour ce jour (non définitif)'}" onclick="event.stopPropagation();${isKayak?`kxDeleteSlotDays(['${k}'],'${esc(sl)}')`:`msHideDay('${k}','${esc(sl)}',true)`}">${isKayak?'🗑':'🙈'}</button><div class="ag-rz-t" title="Tire pour changer l'heure de début" style="position:absolute;left:0;right:0;top:0;height:6px;cursor:ns-resize;touch-action:none"></div><div class="ag-rz" title="Tire pour changer l'heure de fin" style="position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize;touch-action:none"></div>`:''}
         <div style="display:flex;justify-content:space-between;gap:4px;align-items:center"><span class="pc-time">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</span>${(mixed&&h<40)?'<span class="pc-tag mx mixbig">KX et SLALOM</span>':''}<span class="pg-count ${cntCls}" style="margin:0">${cnt}</span></div>
         ${h>=40?`<div class="pc-meta">${tags.join('')}</div>`:''}${h>=50?names:''}
       </div>`;
@@ -7949,10 +7664,16 @@ function pgCalHtml(isKayak){
   });
 
   const unpHtml = unparsed.length ? `<div style="display:flex;border-bottom:1px solid ${line};background:rgba(245,158,11,.10)"><div style="width:46px;flex:none;font-size:.58rem;color:var(--text3);padding:3px 2px;text-align:center;line-height:1.1">sans<br>horaire</div><div style="flex:1;display:flex">${days.map((d,idx)=>{ const k=dk(d); return `<div style="flex:1;min-width:0;border-left:1px solid ${line};padding:2px;display:flex;flex-direction:column;gap:2px">${(unp[idx]||[]).map(sl=>{ const n=getSlot(k,sl,act).length, c=cap(sl,k,act); const bl=!!(isKayak?getKayakSlotCfg(k,sl):getMuscuSlotCfg(k,sl)).blocked; return `<div class="pc-blk" style="position:static;height:auto;padding:2px 5px" ${clickable?`onclick="pgCellClick(this,'${k}','${esc(sl)}')"`:''} title="${esc(sl)}"><span class="pc-time">${esc(sl)}</span> <span class="pg-count ${bl?'pg-count-block':(n>=c?'pg-count-full':'pg-count-open')}" style="margin:0">${bl?'🚫':n+'/'+c}</span></div>`; }).join('')}</div>`; }).join('')}</div></div>` : '';
+  let hiddenHtml = '';
+  if(!isKayak && S.isAdmin){
+    const hid = [];
+    days.forEach(d=>{ const k=dk(d); (S.muscuSlots||[]).forEach(sl=>{ if(isMuscuHidden(k,sl)) hid.push({k,d,sl}); }); });
+    if(hid.length) hiddenHtml = `<div style="margin-top:8px;padding:8px 10px;border:1.5px dashed #94a3b8;border-radius:8px;font-size:.78rem"><b>🙈 Créneaux retirés cette semaine</b> <span style="color:var(--text3)">(non définitif — clique pour remettre)</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${hid.map(h=>`<button class="btn btn-sm" onclick="msHideDay('${h.k}','${esc(h.sl)}',false)">↩ ${esc(h.d.toLocaleDateString(LOCALE(),{weekday:'short',day:'numeric',month:'short'}))} · ${esc(h.sl)}</button>`).join('')}</div></div>`;
+  }
   const wl = `${fmtDt(days[0])} – ${fmtDt(days[6])}`;
   const hint = canDrag
-    ? (isKayak ? 'Touche une séance pour la sélectionner (Ctrl/⌘/Maj + clic ou « ☑ Sélectionner » = plusieurs) · puis glisse-la pour changer son jour ou son horaire (pas de 15 min) · double-clic / double-touche = paramètres de la séance · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter une séance d\'1 h'
-        : 'Fitness : touche une séance pour la sélectionner (Ctrl/⌘/Maj + clic ou « ☑ Sélectionner » = plusieurs) · puis glisse-la pour changer son horaire · double-clic / double-touche = paramètres (il change pour TOUS les jours) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter un créneau d\'1 h')
+    ? (isKayak ? 'Clique une séance pour la gérer (Ctrl/⌘/Maj + clic = sélection multiple) · glisse-la pour changer son jour ou son horaire (pas de 15 min) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter une séance d\'1 h'
+        : 'Fitness : clique une séance pour la gérer (Ctrl/⌘/Maj + clic = sélection multiple) · glisse-la pour changer son horaire (il change pour TOUS les jours) · tire le haut ou le bas pour la durée · clique dans le vide pour ajouter un créneau d\'1 h')
     : (S.isAdmin ? 'Clique sur une séance pour la gérer' : (_pgMulti.on ? 'Clique toutes les séances voulues puis « Inscrire ma team »' : 'Clique sur une séance pour y inscrire ta team'));
   return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0">
       <button class="btn btn-sm" onclick="pcShift(-1)">◀</button>
@@ -7977,6 +7698,7 @@ function pgCalHtml(isKayak){
         </div>
       </div>
     </div>
+    ${hiddenHtml}
     ${unparsed.length?`<p style="font-size:.72rem;color:var(--text3);margin:6px 0">Séances dont l'horaire n'est pas au format « 9h-10h30 » (affichées dans le bandeau « sans horaire », non placées sur la grille) : ${esc(unparsed.slice(0,8).join(', '))}</p>`:''}`;
 }
 
@@ -8034,7 +7756,7 @@ function pgTimeSync(fromStart){
   const h=document.getElementById('pgTimeHint'); if(h) h.textContent=pgTimeError(lab);
 }
 function pgAddSlotSheet(dateK, preset){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   document.getElementById('pgAddSheet')?.remove();
   const d=parseDate(dateK);
   const title=d.toLocaleDateString(LOCALE(),{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
@@ -8056,7 +7778,7 @@ function pgAddSlotSheet(dateK, preset){
   pgTimeSync();
 }
 async function pgAddSlotConfirm(dateK){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const v=(document.getElementById('pgTime').value||'').trim();
   const err=pgTimeError(v); if(err){ toast('⚠️ '+err,'error'); return; }
   if(allSlots(dateK).includes(v)){ toast('⚠️ Ce créneau existe déjà ce jour-là','error'); return; }
@@ -8082,7 +7804,7 @@ async function pgDeleteSlotCore(k, slot){
 }
 // Suppression sur plusieurs jours : liste des jours où existe la même séance (même horaire)
 function pgDeleteMulti(){
-  if(!canEditSlots() || !_pgSheet || _pgSheet.act!=='kayak') return;
+  if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
   const { dateK, slot } = _pgSheet;
   const LOC=LOCALE(), rows=[];
   for(let d=new Date(START); d<=END; d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)){
@@ -8128,7 +7850,7 @@ function pgMdCount(){
   if(b){ b.textContent=`🗑 Supprimer (${n} jour${n>1?'s':''})`; b.disabled=!n; }
 }
 async function pgMdConfirm(){
-  if(!canEditSlots() || !_pgSheet) return;
+  if(!canPlanSettings() || !_pgSheet) return;
   const slot=_pgSheet.slot, cur=_pgSheet.dateK;
   const days=[...document.querySelectorAll('.pgMdCk:checked')].map(c=>c.dataset.k);
   if(!days.length) return;
@@ -8143,7 +7865,7 @@ ${tot} inscrit(s) seront retirés.`:''))) return;
   if(days.includes(cur) && done){ pgCloseSheet(); } else { pgRefresh(); if(document.getElementById('agOverlay')) agRender(); }
 }
 async function pgDeleteSlot(){
-  if(!canEditSlots() || !_pgSheet || _pgSheet.act!=='kayak') return;
+  if(!canPlanSettings() || !_pgSheet || _pgSheet.act!=='kayak') return;
   const { dateK, slot } = _pgSheet;
   const store=getSlot(dateK,slot,'kayak');
   const msg = store.length
@@ -8169,7 +7891,7 @@ async function pgDeleteSlot(){
 var AG = { week:null, sel:new Set(), selMode:false, selAct:'kayak' };
 var AG_PH = 60, AG_T0 = 420, AG_T1 = 1080; const AG_BT0 = 420, AG_BT1 = 1080;   // 60 px par heure, 7h → 18h
 function agOpen(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   if(!AG.week) AG.week = weekStart(todayClamped());
   let el = document.getElementById('agOverlay');
   if(!el){
@@ -8212,7 +7934,7 @@ function agRender(){
       const top=(it.a-AG_T0)/60*AG_PH, h=Math.max(20,(it.b-it.a)/60*AG_PH-2);
       const bg = it.blocked ? '#9ca3af' : (it.kx ? '#ea580c' : '#2563eb');
       blocks+=`<div class="ag-blk" data-k="${k}" data-s="${esc(it.slot)}" data-a="${it.a}" data-b="${it.b}" data-idx="${idx}"
-        style="position:absolute;left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;background:${bg};color:#fff;border-radius:8px;padding:3px 6px;overflow:hidden;cursor:grab;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.35);box-sizing:border-box;border-left:5px solid rgba(255,255,255,.55)">
+        style="position:absolute;left:calc(${idx}*100%/7 + ${it.lane}*100%/7/${it.lanes} + 1px);width:calc(100%/7/${it.lanes} - 3px);top:${top}px;height:${h}px;background:${bg};color:#fff;border-radius:8px;padding:3px 6px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.35);box-sizing:border-box;border-left:5px solid rgba(255,255,255,.55)">
         <div style="font-size:.9rem;font-weight:800;line-height:1.15;white-space:nowrap">${pgFmtClock(it.a)} – ${pgFmtClock(it.b)}</div>
         ${h>=34?`<div style="font-size:.72rem;line-height:1.2;opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.blocked?'🚫 Bloqué':`${it.mix?`KX et SLALOM 🚣${it.mix.sl}·🏄${it.mix.kx}`:(it.kx?'Kayak cross':'Slalom')} · <b>${it.n}/${it.c}</b>`}${it.label?` · ${esc(it.label)}`:''}</div>`:''}
         <span style="position:absolute;right:4px;top:2px;font-size:.8rem;opacity:.7;pointer-events:none">⠿</span></div>`;
@@ -8243,17 +7965,14 @@ function agRender(){
 function agDown(e){
   if(e.target.closest('.pc-q,.ag-del')) return;
   const rz=e.target.closest('.ag-rz,.ag-rz-t');
-  const _b0=e.target.closest('.ag-blk'), _touch=e.pointerType&&e.pointerType!=='mouse';
-  if(rz && _b0 && _touch && !AG.sel.has(_b0.dataset.k+'|'+_b0.dataset.s)) { /* tactile : sélectionner d'abord */ }
-  else if(rz){ const b0=e.target.closest('.ag-blk'); if(b0 && e.button<=0) agResizeDown(e,b0,rz.classList.contains('ag-rz')?'end':'start'); return; }
+  if(rz){ const b0=e.target.closest('.ag-blk'); if(b0 && e.button<=0) agResizeDown(e,b0,rz.classList.contains('ag-rz')?'end':'start'); return; }
   const blk=e.target.closest('.ag-blk'); if(!blk || e.button>0) return;
   const body=document.getElementById('agBody');
-  const D={ blk, act:blk.dataset.act||'kayak', idx0:+blk.dataset.idx, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null, touch:_touch };
-  D.dur=D.b-D.a; D.key=D.k+'|'+D.s;
+  const D={ blk, act:blk.dataset.act||'kayak', idx0:+blk.dataset.idx, k:blk.dataset.k, s:blk.dataset.s, a:+blk.dataset.a, b:+blk.dataset.b, x0:e.clientX, y0:e.clientY, top0:parseFloat(blk.style.top), moved:false, tgt:null, ghost:null };
+  D.dur=D.b-D.a;
   try{ blk.setPointerCapture(e.pointerId); }catch(_){}
   const move=ev=>{
     if(!D.moved && Math.hypot(ev.clientX-D.x0,ev.clientY-D.y0)<6) return;
-    if(!D.moved && D.touch && !AG.sel.has(D.key)) return;   // tactile : on ne déplace qu'une séance déjà sélectionnée
     if(!D.moved){ D.moved=true; blk.style.opacity='.4'; blk.style.cursor='grabbing';
       D.ghost=document.createElement('div');
       D.ghost.style.cssText='position:absolute;border:2px dashed #111;background:rgba(37,99,235,.18);border-radius:7px;pointer-events:none;z-index:6;box-sizing:border-box;font-size:.9rem;font-weight:800;padding:3px 7px;color:#111';
@@ -8273,14 +7992,8 @@ function agDown(e){
     if(D.ghost) D.ghost.remove();
     blk.style.opacity=''; blk.style.cursor='grab';
     if(!D.moved){
-      if(ev.type!=='pointerup') return;
-      if(AG.selMode || ev.ctrlKey || ev.metaKey || ev.shiftKey){ agToggleSel(D.k,D.s); AG.lastTap=null; return; }
-      const now=Date.now();
-      if(AG.lastTap && AG.lastTap.key===D.key && now-AG.lastTap.t<450){   // double clic / double tap : paramètres de la séance
-        AG.lastTap=null; _pgSheet={ dateK:D.k, slot:D.s, act:D.act }; pgRenderSheet(); return; }
-      AG.lastTap={ key:D.key, t:now };
-      if(!(AG.sel.size===1 && AG.sel.has(D.key))){ AG.sel.clear(); AG.sel.add(D.key); agSelMark(); agSelBarRefresh(); }
-      return; }
+      if(AG.selMode || ev.ctrlKey || ev.metaKey || ev.shiftKey){ agToggleSel(D.k,D.s); return; }
+      _pgSheet={ dateK:D.k, slot:D.s, act:D.act }; pgRenderSheet(); return; }
     if(D.tgt && ev.type==='pointerup'){ if(D.act==='muscu') agMoveMuscu(D.k, D.s, D.tgt.st); else agMove(D.k, D.s, D.tgt.idx, D.tgt.st, D.dur); }
   };
   blk.addEventListener('pointermove',move); blk.addEventListener('pointerup',up); blk.addEventListener('pointercancel',up);
@@ -8295,7 +8008,6 @@ function agSelBarHtml(){
   if(n){
     const all=agSelItems(), cfgOf=it=>mu?getMuscuSlotCfg(it.k,it.s):getKayakSlotCfg(it.k,it.s), allBlocked=all.every(it=>cfgOf(it).blocked);
     h+=`<b style="font-size:.78rem">${mu?agSelSlots().length+' créneau'+(agSelSlots().length>1?'x':''):n+' séance'+(n>1?'s':'')}</b>
-      ${n===1?`<button class="btn btn-sm btn-primary" onclick="agSelOpenSheet()">⚙️ Paramètres</button>`:''}
       <button class="btn btn-sm" style="background:#dc2626;color:#fff" title="${mu?'Supprime ces créneaux pour tous les jours':'Supprime ces séances'}" onclick="agSelDelete()">🗑 Supprimer</button>
       <button class="btn btn-sm" onclick="${mu?'agSelShift()':'agSelTime()'}">⏰ ${mu?"Décaler l'horaire":"Changer l'horaire"}</button>
       ${mu?`<button class="btn btn-sm" onclick="agSelCap()">👥 Capacité</button>`:''}
@@ -8304,14 +8016,13 @@ function agSelBarHtml(){
   }
   return h;
 }
-function agSelOpenSheet(){ const it=agSelItems()[0]; if(!it) return; _pgSheet={ dateK:it.k, slot:it.s, act:AG.selAct }; pgRenderSheet(); }
 function agSelBarRefresh(){ const el=document.getElementById('agSelBar'); if(el) el.innerHTML=agSelBarHtml(); }
 function agSelModeToggle(){ AG.selMode=!AG.selMode; agSelBarRefresh(); }
 function agSelMark(){ document.querySelectorAll('.ag-blk').forEach(b=>b.classList.toggle('ag-selected', AG.sel.has(b.dataset.k+'|'+b.dataset.s))); }
 function agToggleSel(k,s){ const key=k+'|'+s; if(AG.sel.has(key)) AG.sel.delete(key); else AG.sel.add(key); agSelMark(); agSelBarRefresh(); }
 function agSelClear(){ AG.sel.clear(); agSelMark(); agSelBarRefresh(); }
 async function agSelDelete(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   if(AG.selAct==='muscu'){ await msDeleteSel(agSelSlots()); return; }
   const items=agSelItems(); if(!items.length) return;
   const tot=items.reduce((a,it)=>a+getSlot(it.k,it.s,'kayak').length,0);
@@ -8323,7 +8034,7 @@ async function agSelDelete(){
   toast(done===items.length?'🗑 '+done+' séance(s) supprimée(s)':'⚠️ '+done+'/'+items.length+' supprimée(s) — arrêt sur erreur', done===items.length?'success':'error');
 }
 async function agSelBlock(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const items=agSelItems(); if(!items.length) return;
   const gc=it=>AG.selAct==='muscu'?getMuscuSlotCfg(it.k,it.s):getKayakSlotCfg(it.k,it.s);
   const on=!items.every(it=>gc(it).blocked);
@@ -8333,7 +8044,7 @@ async function agSelBlock(){
 }
 // Nouvelle heure de début pour toutes les séances cochées (la durée de chacune est conservée)
 async function agSelTime(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const items=agSelItems(); if(!items.length) return;
   const v=prompt('Nouvelle heure de début pour les '+items.length+' séance(s) (durée conservée), ex : 9h30');
   if(v===null) return;
@@ -8357,7 +8068,7 @@ async function agSelTime(){
 }
 // Fitness : décaler plusieurs créneaux (même durée), changer la capacité, déplacer par glisser, étirer
 async function agSelShift(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const slots=agSelSlots(); if(!slots.length) return;
   const v=prompt('Décaler les '+slots.length+' créneau(x) de combien de minutes ? (ex : 30 ou -15). Le changement vaut pour tous les jours.');
   if(v===null) return;
@@ -8368,7 +8079,7 @@ async function agSelShift(){
   await msCommitMoves(list);
 }
 async function agSelCap(){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const slots=agSelSlots(); if(!slots.length) return;
   const v=parseInt(prompt('Capacité pour les '+slots.length+' créneau(x) (nombre de places) :', '8'),10);
   if(!v||v<1||v>50) return;
@@ -8377,7 +8088,7 @@ async function agSelCap(){
   toast('✅ Capacité '+v+' appliquée à '+slots.length+' créneau(x)','success');
 }
 async function agMoveMuscu(k, s, st){
-  if(!canEditSlots()) return;
+  if(!canPlanSettings()) return;
   const p0=pgParseSlot(s); if(!p0) return;
   const delta=st-p0[0]; if(!delta) return;
   const slots=AG.sel.has(k+'|'+s) ? agSelSlots() : [s];
@@ -8414,7 +8125,6 @@ function agResizeDown(e, blk, mode){
 async function agBodyClick(e){
   if(window.PC && PC.justSwiped) return;
   if(e.target.closest('.ag-blk')) return;
-  if(AG.sel.size){ agSelClear(); return; }
   const body=document.getElementById('agBody'), r=body.getBoundingClientRect();
   const idx=Math.max(0,Math.min(6,Math.floor((e.clientX-r.left)/(r.width/7))));
   let st=AG_T0+Math.floor((e.clientY-r.top)/AG_PH*4)*15;
@@ -8533,7 +8243,7 @@ function pgRenderSheet(){
       <button class="btn btn-sm" onclick="pgCloseSheet()">✕ Fermer</button>
     </div>
 
-    ${false?'':`<label ${lbl}>Statut</label>
+    ${S.isAdmin2?'':`<label ${lbl}>Statut</label>
     ${pgBtns('pgStatus', cfg.blocked?'blocked':'open', [{v:'open',t:'✅ Ouvert'},{v:'blocked',t:'🚫 Bloqué'}])}
 
     <label ${lbl}>Étiquette</label>
@@ -8550,11 +8260,11 @@ function pgRenderSheet(){
     <label ${lbl}>Nombre max de pratiquants (ce jour) ${hasCustomCap?'':'<span style="font-weight:400">— défaut : '+c+'</span>'}</label>
     <input class="field" id="pgCap" type="number" min="0" placeholder="${c}" value="${hasCustomCap?c:''}" ${fld}>
     <label ${lbl}>Horaire de la séance (ce jour)</label>
-    ${canEditSlots() ? pgTimeFields(slot) : `<input class="field" id="pgTime" value="${esc(slot)}" ${fld}>`}
+    ${canPlanSettings() ? pgTimeFields(slot) : `<input class="field" id="pgTime" value="${esc(slot)}" ${fld}>`}
     ` : `
     <p style="font-size:.75rem;color:var(--text3);margin:10px 0 0">Capacité (${c}) et horaires du fitness : réglage global dans Admin › Salle de musculation.</p>
     `}
-    ${(()=>{ if(!isKayak || S.isAdmin2) return ''; const ps=priorityState(dateK,slot); if(!isPriorityActive(dateK)) return '';
+    ${(()=>{ if(!isKayak) return ''; const ps=priorityState(dateK,slot); if(!isPriorityActive(dateK)) return '';
       if(!ps) return `<p style="font-size:.75rem;color:var(--text3);margin:12px 0 0">Priorité : ce créneau est hors priorité (${cfg.blocked?'bloqué':'Kayak Cross'}).</p>`;
       const state = ps.auto ? `⚡ ouvert automatiquement (effectif ${friseHeadcount(dateK)} ≥ ${(S.autoOpen||{}).threshold})` : ps.forced ? `🔓 ouvert malgré la priorité (attendait ${esc(ps.waitFor)})` : ps.locked ? `🔒 verrouillé pour les utilisateurs jusqu'à ce que ${esc(ps.waitFor)} soit complet` : '✅ ouvert';
       return `<div style="margin-top:14px;padding:10px;border:1.5px solid #fde68a;border-radius:8px;background:#fffbeb">
@@ -8572,7 +8282,7 @@ function pgRenderSheet(){
       </div>`; })()}
     ${isKayak ? pgApplyBlockHtml(dateK, slot) : ''}
     <button class="btn btn-primary" style="margin-top:12px;width:100%" onclick="pgSaveSlot()">💾 Enregistrer la séance</button>
-    ${(isKayak && canEditSlots())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>
+    ${(isKayak && canPlanSettings())?`<button class="btn btn-sm" style="margin-top:8px;width:100%;color:var(--red)" onclick="pgDeleteSlot()">🗑 Supprimer la séance</button>
     <button class="btn btn-sm" style="margin-top:6px;width:100%;color:var(--red)" onclick="pgDeleteMulti()">🗑 Supprimer sur plusieurs jours…</button>`:''}`}
 
     <div style="margin-top:18px;border-top:1px solid var(--border);padding-top:12px">
@@ -8787,7 +8497,7 @@ function attSlots(act){
 }
 function attCell(k,slot,act){
   let exists, blocked=false, kx=false;
-  if(act==='muscu'){ exists=(S.muscuSlots||[]).includes(slot) || !!((S.muscuData[k]||{})[slot]); const c=getMuscuSlotCfg(k,slot); blocked=!!(c&&c.blocked); }
+  if(act==='muscu'){ exists=muscuSlotsFor(k).includes(slot) || !!((S.muscuData[k]||{})[slot]); const c=getMuscuSlotCfg(k,slot); blocked=!!(c&&c.blocked); }
   else { exists=allSlots(k).includes(slot); if(exists){ blocked=!!getKayakSlotCfg(k,slot).blocked; kx=isKayakCross(k,slot); } }
   if(!exists) return { exists:false };
   const store=getSlot(k,slot,act)||[];
@@ -10263,7 +9973,7 @@ function renderMdregSlots(refDay){
       return `
       <div style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px">
         <div style="font-size:.75rem;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:6px">📅 ${shortLabel(day)}${n>0?`<span style="background:var(--accent);color:white;border-radius:10px;padding:1px 8px;font-size:.68rem;font-weight:700">${n} séance${n>1?'s':''}</span>`:''}</div>
-        <div class="mdreg-slots">${S.muscuSlots.map(s=>slotBtnMuscu(day,s)).join('')}</div>
+        <div class="mdreg-slots">${muscuSlotsFor(day).map(s=>slotBtnMuscu(day,s)).join('')}</div>
       </div>`;
     }).join('');
     return;
@@ -10619,7 +10329,7 @@ async function submitMultiReg(){
     for(const slot of (MR.daySlots[dateK]||[])){
       const dt0 = new Date(dateK+'T12:00:00');
       if(isClosed(dt0)||outOfRange(dt0)) continue;
-      const ds0 = act==='muscu' ? S.muscuSlots : allSlots(dateK);
+      const ds0 = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
       if(!ds0.includes(slot)) continue;
       if(act==='kayak' && !S.isAdmin && isLocked(dateK, slot)) continue;
       if(act==='muscu' && getMuscuSlotCfg(dateK, slot).blocked) continue;
@@ -10644,7 +10354,7 @@ async function submitMultiReg(){
       const dt = new Date(dateK+'T12:00:00');
       if(isClosed(dt)||outOfRange(dt)){ skipped++; continue; }
       // Vérifier si le créneau existe ce jour
-      const daySlots = act==='muscu' ? S.muscuSlots : allSlots(dateK);
+      const daySlots = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
       if(!daySlots.includes(slot)){ skipped++; continue; }
       // Vérifier priorité (kayak uniquement, seulement pour les utilisateurs non-admin)
       if(act==='kayak' && !S.isAdmin && isLocked(dateK, slot)){ skipped++; continue; }
@@ -10906,8 +10616,8 @@ function attendancePagesForDay(dateK, act){
   const sectionLabel = act==='muscu' ? t('printMuscuSection') : t('printKayakSection');
   const extraLabel = act==='muscu' ? t('printColNat') : t('printColDossard');
   const extraKey = act==='muscu' ? 'nationality' : 'dossard';
-  const am = act==='muscu' ? S.muscuSlots.filter(x=>slotStartMinutes(x)<720) : morningSlots(dateK);
-  const pm = act==='muscu' ? S.muscuSlots.filter(x=>slotStartMinutes(x)>=720) : afternoonSlots(dateK);
+  const am = act==='muscu' ? muscuSlotsFor(dateK).filter(x=>slotStartMinutes(x)<720) : morningSlots(dateK);
+  const pm = act==='muscu' ? muscuSlotsFor(dateK).filter(x=>slotStartMinutes(x)>=720) : afternoonSlots(dateK);
   return [
     ...buildAttendancePages(dateK, act, am, extraLabel, extraKey, {icon, sectionLabel, dateStr, half:t('morning'), halfIcon:'🌅'}),
     ...buildAttendancePages(dateK, act, pm, extraLabel, extraKey, {icon, sectionLabel, dateStr, half:t('afternoon'), halfIcon:'🌇'})
@@ -11157,7 +10867,7 @@ function printWeekOverview(baseDate){
   const months = t('months');
   const label = `${fmtDt(ws)} → ${fmtDt(we)}`;
   const lines = (dateK, act) => {
-    const slots = act==='muscu' ? (S.muscuSlots||[]) : allSlots(dateK);
+    const slots = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
     return [...slots].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b)).map(s=>{
       const cfg = act==='muscu' ? getMuscuSlotCfg(dateK,s) : getKayakSlotCfg(dateK,s);
       if(cfg.blocked) return '';
@@ -11196,7 +10906,7 @@ function printWeekCalendar(baseDate, act){
     const d = new Date(ws.getFullYear(),ws.getMonth(),ws.getDate()+i), k = dk(d);
     const off = isClosed(d) || outOfRange(d), items = [];
     if(!off){
-      (act==='muscu' ? (S.muscuSlots||[]) : allSlots(k)).forEach(sl=>{
+      (act==='muscu' ? muscuSlotsFor(k) : allSlots(k)).forEach(sl=>{
         const cfg = act==='muscu' ? getMuscuSlotCfg(k,sl) : getKayakSlotCfg(k,sl);
         const p = pgParseSlot(sl); if(!p){ unp.push(sl); return; }
         const blocked = !!cfg.blocked;
@@ -11329,7 +11039,7 @@ function mgDayPages(dateK){
   const d=parseDate(dateK);
   if(isClosed(d) || outOfRange(d)) return [];
   const hm=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
-  const slots=(S.muscuSlots||[]).map(sl=>({sl,q:pgParseSlot(sl)})).filter(x=>x.q).sort((a,b)=>a.q[0]-b.q[0]||a.q[1]-b.q[1]);
+  const slots=muscuSlotsFor(dateK).map(sl=>({sl,q:pgParseSlot(sl)})).filter(x=>x.q).sort((a,b)=>a.q[0]-b.q[0]||a.q[1]-b.q[1]);
   if(!slots.length) return [];
   const rows=[];
   const T0=Math.min(420,slots[0].q[0]);
@@ -11602,7 +11312,7 @@ function slotCategory(dateK, slot, act){
 function alreadyRegisteredInCategory(dateK, slot, act, name){
   const cat = slotCategory(dateK, slot, act);
   const nm = String(name||'').trim().toLowerCase();
-  const slots = act==='muscu' ? S.muscuSlots : allSlots(dateK);
+  const slots = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
   for(const sl of slots){
     if(slotCategory(dateK, sl, act)!==cat) continue;
     if(getSlot(dateK, sl, act).some(r=>String(r.name||'').trim().toLowerCase()===nm)) return true;
@@ -11613,7 +11323,7 @@ function alreadyRegisteredInCategory(dateK, slot, act, name){
 // ── Demande de créneau suivant (créneau plein) + validation WhatsApp ──
 const ADMIN_WHATSAPP = '262693540455';
 function nextSlotAfter(dateK, slot, act){
-  const list = act==='muscu' ? [...S.muscuSlots] : [...morningSlotsChrono(dateK), ...afternoonSlotsChrono(dateK)];
+  const list = act==='muscu' ? [...muscuSlotsFor(dateK)] : [...morningSlotsChrono(dateK), ...afternoonSlotsChrono(dateK)];
   const i = list.indexOf(slot);
   return i>=0 && i<list.length-1 ? list[i+1] : null;
 }
@@ -12468,7 +12178,7 @@ function gpSetAct(a){
 }
 function renderGlobalPlanning(start, days){
   const act=GP.act;
-  const daySlotsOf=k=>act==='muscu'?S.muscuSlots:allSlots(k);
+  const daySlotsOf=k=>act==='muscu'?muscuSlotsFor(k):allSlots(k);
   const dates = [];
   for(let i=0;i<days;i++){
     const d = new Date(start); d.setDate(start.getDate()+i);
@@ -12481,7 +12191,7 @@ function renderGlobalPlanning(start, days){
   const seen = new Set();
   dates.forEach(d=>{
     const k = dk(d);
-    (act==='muscu'?S.muscuSlots:[...morningSlots(k), ...afternoonSlots(k)]).forEach(s=>{
+    (act==='muscu'?muscuSlotsFor(k):[...morningSlots(k), ...afternoonSlots(k)]).forEach(s=>{
       if(!seen.has(s)){ seen.add(s); slotOrder.push(s); }
     });
   });
@@ -12581,7 +12291,7 @@ function renderRecap(start, days){
     dates.forEach(d=>{
       if(isClosed(d)) return;
       const k = dk(d);
-      const daySlots = act==='muscu' ? S.muscuSlots : allSlots(k);
+      const daySlots = act==='muscu' ? muscuSlotsFor(k) : allSlots(k);
       daySlots.forEach(slot=>{
         const aths = getSlot(k, slot, act);
         aths.forEach(a=>{
