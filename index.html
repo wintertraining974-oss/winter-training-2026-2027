@@ -232,7 +232,14 @@ select.field { min-width: 110px; cursor: pointer; }
   #printArea .att-page .att-disc { font-size: 9pt !important; font-weight: 700 !important; line-height: 1.15 !important; }
   #printArea .att-page.att-mix th { font-size: 9pt !important; }
   #printArea .att-page.att-mix .att-rent, #printArea .att-page.att-mix .att-rent * { font-size: 8pt !important; }
-  #printArea .att-page .att-h1 { font-size: 18pt !important; font-weight: 800; margin-bottom: 2mm; }
+  #printArea .att-page .att-head { border: 2px solid #000; border-radius: 3mm; padding: 1.5mm 4mm; margin-bottom: 3mm; }
+  #printArea .att-page .att-hrow1, #printArea .att-page .att-hrow3 { display: flex; justify-content: space-between; align-items: center; gap: 4mm; white-space: nowrap; }
+  #printArea .att-page .att-kind { font-size: 15pt !important; font-weight: 800 !important; }
+  #printArea .att-page .att-half { font-size: 15pt !important; font-weight: 800 !important; background: #000; color: #fff; padding: .6mm 4mm; border-radius: 2mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #printArea .att-page .att-date { font-size: 23pt !important; font-weight: 800 !important; text-align: center; line-height: 1.1 !important; margin: 1mm 0; }
+  #printArea .att-page .att-hrow3 { border-top: 1.5px solid #000; padding-top: 1mm; }
+  #printArea .att-page .att-time, #printArea .att-page .att-count { font-size: 17pt !important; font-weight: 800 !important; }
+  #printArea .att-page .att-time small { font-size: 12pt !important; font-weight: 700 !important; }
   #printArea .att-page .att-h2 { font-size: 22pt !important; font-weight: 800; margin-bottom: 4mm; padding-bottom: 2mm; border-bottom: 3px solid #111; }
   #printArea .att-page .att-h2 * { font-size: 16pt !important; }
   #printArea .att-page .att-rent, #printArea .att-page .att-rent * { font-size: 9pt !important; font-weight: 700 !important; }
@@ -10601,8 +10608,11 @@ function buildAttendancePages(dateK, act, slots, extraLabel, extraKey, ctx){
       rows += `<tr style="height:${rowH}mm"><td class="att-num">${i+1}</td><td class="att-name">${a?(()=>{ const g=teamNameOf(a.name); const np=fitName(a.name,!!g); return `<div class="att-nm" style="font-size:${np.toFixed(1)}pt !important">${esc(a.name)}</div>${g?`<div class="att-sub" style="font-size:${Math.max(6,Math.min(np*0.52,nameMm*2.835/(Math.max(8,g.length)*0.62))).toFixed(1)}pt !important">${esc(g)}</div>`:''}`; })():''}</td>${mixed?`<td class="att-disc">${a&&a.discipline==='slalom'?'☑':'☐'} Slalom<br>${a&&a.discipline==='kx'?'☑':'☐'} KX</td>`:''}<td class="att-extra">${esc(extraVal||'')}</td>${kx?`<td class="att-rent">${models.map(m=>`${a&&a.kayakModel===m?'☑':'☐'} ${m}`).join(' &nbsp;')}</td>`:''}</tr>`;
     }
     return `<div class="att-page${mixed?' att-mix':''}">
-      <div class="att-h1">${ctx.icon} ${esc(ctx.sectionLabel)} — ${esc(ctx.dateStr)}</div>
-      <div class="att-h2">${ctx.halfIcon} ${esc(ctx.half)} · 🕐 ${esc(s)}${kx?(mixed?` · 🔀 KX et SLALOM (🚣 ${mixCounts(dateK,s).sl} · 🏄 ${mixCounts(dateK,s).kx})`:' · 🏄 Kayak Cross'):''}${lbl&&!kx?' · '+esc(lbl):''}<span class="att-count">${store.length}/${cap(s,dateK,act)}</span></div>
+      <div class="att-head">
+        <div class="att-hrow1"><span class="att-kind">${act==='muscu' ? '🏋️ '+esc(ctx.sectionLabel).toUpperCase() : (mixed ? '🔀 KAYAK CROSS + SLALOM' : (kx ? '🏄 KAYAK CROSS' : '🚣 KAYAK SLALOM'))}</span><span class="att-half">${ctx.halfIcon} ${esc(ctx.half).toUpperCase()}</span></div>
+        <div class="att-date">${esc(parseDate(dateK).toLocaleDateString(LOCALE(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}).toUpperCase())}</div>
+        <div class="att-hrow3"><span class="att-time">🕐 ${esc(s)}${mixed?` <small>(🚣 ${mixCounts(dateK,s).sl} · 🏄 ${mixCounts(dateK,s).kx})</small>`:''}${lbl&&!kx?' · '+esc(lbl):''}</span><span class="att-count">${store.length}/${cap(s,dateK,act)}</span></div>
+      </div>
       <table class="att-table"><thead><tr><th class="att-num">N°</th><th>${t('printColName')}</th>${mixed?'<th class="att-disc">Discipline</th>':''}<th class="att-extra">${extraLabel}</th>${kx?`<th class="att-rent">${t('rentalLbl')}</th>`:''}</tr></thead><tbody>${rows}</tbody></table>
     </div>`;
   });
@@ -11070,7 +11080,7 @@ function mgDayPages(dateK){
   };
   const page=(rs,half)=>`<div class="mg-page">
     <div class="mg-title"><b>ENTRAINEMENT HAUT NIVEAU - SALLE DE GYM / MUSCULATION</b><i>HIGH LEVEL TRAINING - GYM / WEIGHT ROOM</i></div>
-    <div class="mg-dayrow"><span class="mg-day"><b>${esc(dayFr)}</b> / ${esc(dayEn)}</span><span class="mg-date">${esc(fmtDMY(dateK))}<small>${half}</small></span></div>
+    <div class="mg-dayrow"><span class="mg-day"><b>${esc(dayFr)}</b> / ${esc(dayEn)}</span><span class="mg-date">${esc(d.toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}).toUpperCase())}<small>${half}</small></span></div>
     <div class="mg-colhead"><div>CRENEAU<br><i>SLOT</i></div><div>ATHLETE OU GROUPE D'ATHLETES<br><i>ATHLETE OR GROUP OF ATHLETES</i></div><div>NOMBRE D'ATHLETES<br><i>NUMBER OF ATHLETES</i></div><div>NOM ET PRENOM<br><i>SURNAME AND FIRST NAME</i></div></div>
     <div class="mg-rows">${rs.map(rowHtml).join('')}</div></div>`;
   const am=rows.filter(isAm), pm=rows.filter(r=>!isAm(r));
@@ -11097,7 +11107,7 @@ function printMuscuDaySheets(days){
     #printArea .mg-dayrow{display:flex;justify-content:space-between;align-items:center;border:1.5px solid #000;border-top:0;padding:5mm 8mm}
     #printArea .mg-day{font-size:19pt !important;margin:0 auto}
     #printArea .mg-day b{font-weight:800 !important}
-    #printArea .mg-date{font-size:20pt !important;font-weight:800 !important;text-align:right}
+    #printArea .mg-date{font-size:17pt !important;font-weight:800 !important;text-align:right}
     #printArea .mg-date small{display:block;font-size:8.5pt !important;font-weight:700 !important;color:#444}
     #printArea .mg-colhead,#printArea .mg-row{display:grid;grid-template-columns:21% 22% 18% 39%}
     #printArea .mg-colhead{border:1.5px solid #000;border-top:0}
