@@ -11445,8 +11445,8 @@ function printDaySchedule(dateK, act){
   printAttendancePages(attendancePagesForDay(dateK, act));
 }
 
-// Aperçu de la semaine pour l'accueil : par jour, uniquement les séances ouvertes qui ont des inscrits
-// (horaire + nombre d'inscrits). Séances bloquées et séances vides ignorées. Kayak et fitness sur une seule page portrait.
+// Aperçu de la semaine : par jour, TOUTES les séances (kayak slalom, kayak cross, mixtes, bloquées, exclusives, vides)
+// avec horaire, mentions éventuelles et nombre d'inscrits / capacité. Kayak et fitness sur une seule page portrait.
 function printWeekOverview(baseDate){
   const ws = weekStart(baseDate || S.currentDate);
   const we = new Date(ws); we.setDate(ws.getDate()+6);
@@ -11456,12 +11456,16 @@ function printWeekOverview(baseDate){
     const slots = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
     return [...slots].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b)).map(s=>{
       const cfg = act==='muscu' ? getMuscuSlotCfg(dateK,s) : getKayakSlotCfg(dateK,s);
-      if(cfg.blocked) return '';
       const n = getSlot(dateK,s,act).length;
-      if(!n) return '';
+      let cp=''; try{ cp=cap(s,dateK,act); }catch(e){}
       const kx = act==='kayak' && isKayakCross(dateK,s);
-      return `<div class="ov-line"><span class="ov-time">${esc(s)}${kx?(isMixedSlot(dateK,s)?' 🔀 KX et SLALOM':' 🏄 KX'):''}</span><span class="ov-n">${n}</span></div>`;
-    }).filter(Boolean);
+      const tags = [];
+      if(kx) tags.push(isMixedSlot(dateK,s)?'🔀 KX et SLALOM':'🏄 KX');
+      if(cfg.blocked) tags.push('🚫 BLOQUÉ');
+      if(cfg.exclusive) tags.push('🔒 EXCLUSIF');
+      if(cfg.label) tags.push(esc(cfg.label));
+      return `<div class="ov-line"><span class="ov-time">${esc(s)}${tags.length?' '+tags.join(' · '):''}</span><span class="ov-n">${n}${cp!==''?' / '+cp:''}</span></div>`;
+    });
   };
   let rows = '', any = false;
   for(let i=0;i<7;i++){
@@ -11473,10 +11477,10 @@ function printWeekOverview(baseDate){
     any = true;
     rows += `<tr><td class="ov-day">${esc(t('dowFull')[d.getDay()])}<br><span>${fmtDm(d)}</span></td><td>${ka.join('')}</td><td>${mu.join('')}</td></tr>`;
   }
-  if(!any){ toast('Aucune séance avec des inscrits cette semaine.','error'); return; }
+  if(!any){ toast('Aucune séance cette semaine.','error'); return; }
   printAttendancePages([`<div class="ov-page">
     <div class="ov-title">Aperçu de la semaine</div>
-    <div class="ov-sub">${esc(label)} — séances avec inscrits (nombre d'inscrits à droite de chaque horaire)</div>
+    <div class="ov-sub">${esc(label)} — toutes les séances, y compris bloquées / exclusives / vides (inscrits / capacité à droite)</div>
     <table class="ov-table"><thead><tr><th>Jour</th><th>🚣 Kayak</th><th>🏋️ Fitness</th></tr></thead><tbody>${rows}</tbody></table>
   </div>`]);
 }
