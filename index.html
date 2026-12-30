@@ -11447,12 +11447,12 @@ function printDaySchedule(dateK, act){
 
 // Aperçu de la semaine : par jour, TOUTES les séances (kayak slalom, kayak cross, mixtes, bloquées, exclusives, vides)
 // avec horaire, mentions éventuelles et nombre d'inscrits / capacité. Kayak et fitness sur une seule page portrait.
-function printWeekOverview(baseDate){
+function printWeekOverview(baseDate, act){
+  act = act==='muscu' ? 'muscu' : 'kayak';
   const ws = weekStart(baseDate || S.currentDate);
   const we = new Date(ws); we.setDate(ws.getDate()+6);
-  const months = t('months');
   const label = `${fmtDt(ws)} → ${fmtDt(we)}`;
-  const lines = (dateK, act) => {
+  const lines = (dateK) => {
     const slots = act==='muscu' ? muscuSlotsFor(dateK) : allSlots(dateK);
     return [...slots].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b)).map(s=>{
       const cfg = act==='muscu' ? getMuscuSlotCfg(dateK,s) : getKayakSlotCfg(dateK,s);
@@ -11467,22 +11467,31 @@ function printWeekOverview(baseDate){
       return `<div class="ov-line"><span class="ov-time">${esc(s)}${tags.length?' '+tags.join(' · '):''}</span><span class="ov-n">${n}${cp!==''?' / '+cp:''}</span></div>`;
     });
   };
-  let rows = '', any = false;
+  let rows = '', any = false, est = 0;
   for(let i=0;i<7;i++){
     const d = new Date(ws); d.setDate(ws.getDate()+i);
     const k = dk(d);
     if(isClosed(d) || outOfRange(d)) continue;
-    const ka = lines(k,'kayak'), mu = lines(k,'muscu');
-    if(!ka.length && !mu.length) continue;
+    const L = lines(k);
+    if(!L.length) continue;
     any = true;
-    rows += `<tr><td class="ov-day">${esc(t('dowFull')[d.getDay()])}<br><span>${fmtDm(d)}</span></td><td>${ka.join('')}</td><td>${mu.join('')}</td></tr>`;
+    const two = L.length>5;                       // plus de 5 séances : on les range sur 2 colonnes
+    est += Math.ceil(L.length/(two?2:1))*30 + 14;
+    rows += `<tr><td class="ov-day">${esc(t('dowFull')[d.getDay()])}<br><span>${fmtDm(d)}</span></td><td><div class="${two?'ov-two':''}">${L.join('')}</div></td></tr>`;
   }
   if(!any){ toast('Aucune séance cette semaine.','error'); return; }
-  printAttendancePages([`<div class="ov-page">
-    <div class="ov-title">Aperçu de la semaine</div>
+  const title = act==='muscu' ? '🏋️ Fitness' : '🚣 Kayak';
+  const fs = Math.max(7, Math.min(14, 14*Math.min(1, 930/(est+130))));   // taille du texte réduite si besoin pour tenir sur UNE page A4
+  const st=document.createElement('style'); st.id='ovPrintStyle';
+  st.textContent='@page{size:A4 portrait;margin:8mm} @media print{#printArea{padding:0 !important} #printArea .ov-page, #printArea .ov-page *{font-size:'+fs.toFixed(1)+'pt !important} #printArea .ov-page .ov-title{font-size:'+(fs*1.45).toFixed(1)+'pt !important} #printArea .ov-page .ov-sub{font-size:'+(fs*0.85).toFixed(1)+'pt !important} #printArea .ov-page .ov-day span{font-size:'+(fs*0.85).toFixed(1)+'pt !important} .ov-two{display:grid;grid-template-columns:1fr 1fr;column-gap:8mm}}';
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  document.getElementById('printArea').innerHTML = `<div class="ov-page">
+    <div class="ov-title">Aperçu de la semaine — ${title}</div>
     <div class="ov-sub">${esc(label)} — toutes les séances, y compris bloquées / exclusives / vides (inscrits / capacité à droite)</div>
-    <table class="ov-table"><thead><tr><th>Jour</th><th>🚣 Kayak</th><th>🏋️ Fitness</th></tr></thead><tbody>${rows}</tbody></table>
-  </div>`]);
+    <table class="ov-table"><thead><tr><th style="width:28mm">Jour</th><th>${title}</th></tr></thead><tbody>${rows}</tbody></table>
+  </div>`;
+  window.print();
 }
 
 // ── Impression de la semaine au format calendrier : 1 page A4 paysage, heures à gauche ──
@@ -11588,7 +11597,8 @@ function renderPrintPage(){
         <button class="btn btn-sm" onclick="prShift(1)">▶</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" onclick="prPrintWeekOverview()">🖨️ Aperçu de la semaine (horaires + inscrits)</button>
+        <button class="btn" onclick="prPrintWeekOverview('kayak')">🖨️ Aperçu semaine KAYAK (1 page)</button>
+        <button class="btn" onclick="prPrintWeekOverview('muscu')">🖨️ Aperçu semaine FITNESS (1 page)</button>
         <button class="btn btn-primary" onclick="printWeekCalendar(PR.week,PR.act)">🖨️ Semaine au format calendrier (1 page)</button>
         <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintWeekAttendance()">🖨️ ${PR.act==='muscu'?'Feuilles salle de gym (semaine)':"Feuilles d'émargement (semaine)"}</button>
       </div>
@@ -11860,7 +11870,7 @@ function prPrintMuscuWeek(){ printMuscuDaySheets(_prWeekDays()); }
 function prPrintMuscuWeekOld(){ printMuscuSheets(_prWeekDays()); }
 function prSetAct(a){ PR.act=a; renderPrintPage(); }
 function prShift(n){ PR.week=new Date(PR.week); PR.week.setDate(PR.week.getDate()+7*n); renderPrintPage(); }
-function prPrintWeekOverview(){ printWeekOverview(PR.week); }
+function prPrintWeekOverview(act){ printWeekOverview(PR.week, act||PR.act); }
 function prPrintWeekAttendance(){ if(PR.act==='muscu'){ printMuscuDaySheets(_prWeekDays()); return; } printWeekAttendance(PR.act, PR.week); }
 function prPrintDay(){ if(!PR.day){ toast('Choisis un jour.','error'); return; } if(PR.act==='muscu'){ printMuscuDaySheets([PR.day]); return; } printDaySchedule(PR.day, PR.act); }
 
