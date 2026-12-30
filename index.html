@@ -4228,7 +4228,9 @@ function rgpdUnlinkedBanner(){
     ⚠️ <b>${un.length} team(s) non rattachée(s) à un compte</b> : si la personne supprime son compte, ces données (team, frise, athlètes) ne pourront pas être supprimées automatiquement. Ouvre la team et choisis le compte propriétaire.<br>
     <span style="color:var(--text2)">${un.map(tm=>esc(tm.name||'?')).join(' · ')}</span></div>`;
 }
-function admTeamBubblesHtml(){ return rgpdUnlinkedBanner() + _admTeamBubblesHtml0(); }
+function admTeamBubblesHtml(){
+  return `<div style="margin-bottom:10px"><button class="btn btn-primary" onclick="teamsRecapOpen()">📊 Récap des teams (1 ligne = 1 groupe)</button></div>` + rgpdUnlinkedBanner() + _admTeamBubblesHtml0();
+}
 function _admTeamBubblesHtml0(){
   const LOC = LOCALE();
   const list = [...S.teams].sort((a,b)=>(a.name||'').localeCompare(b.name||'',LOC));
@@ -4249,6 +4251,123 @@ function _admTeamBubblesHtml0(){
     </button>`;
   }).join('') + `</div>`;
 }
+// ── Récap des teams : 1 ligne = 1 groupe (coordonnées + détail des athlètes) · export Excel/CSV · impression ──
+var TRC = { rows:[], q:'', st:'all' };
+function trClose(){ const o=document.getElementById('trOv'); if(o) o.remove(); }
+async function teamsRecapOpen(){
+  if(!S.isAdmin) return;
+  trClose();
+  const o=document.createElement('div'); o.id='trOv';
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto';
+  o.onclick=ev=>{ if(ev.target===o) trClose(); };
+  o.innerHTML=`<div style="background:var(--white);color:var(--text);border-radius:12px;width:100%;max-width:1500px;padding:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <h3 style="margin:0">📊 ${L('Récap des teams','Teams overview')} <small id="trCount" style="font-weight:600;color:var(--text3)"></small></h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="trExport()">⬇️ Excel (CSV)</button>
+        <button class="btn btn-sm btn-primary" onclick="trPrint()">🖨 ${L('Imprimer','Print')}</button>
+        <button class="btn btn-sm" onclick="trClose()">✕ ${L('Fermer','Close')}</button>
+      </div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <input class="field" id="trQ" placeholder="🔎 ${L('Rechercher un groupe, un athlète, un contact…','Search a group, athlete, contact…')}" style="flex:1;min-width:220px" oninput="TRC.q=this.value;trRender()">
+      <select class="field" id="trSt" style="width:auto" onchange="TRC.st=this.value;trRender()"><option value="all">${L('Toutes les teams','All teams')}</option><option value="validated">${L('Validées','Validated')}</option><option value="open">${L('Non validées','Not validated')}</option></select>
+    </div>
+    <div id="trBody" style="overflow:auto;max-height:calc(100vh - 190px)"><p style="color:var(--text3)">${L('Chargement…','Loading…')}</p></div>
+  </div>`;
+  document.body.appendChild(o);
+  try{ await trLoad(); }catch(e){ console.warn('teamsRecap',e); }
+  trRender();
+}
+async function trLoad(){
+  try{ await loadAthletes(); await loadTeamsData(); }catch(e){}
+  try{ await fqLoadRows(); }catch(e){}
+  const ids = new Set();
+  (S.teams||[]).forEach(tm=>{ if(tm.owner_user_id) ids.add(tm.owner_user_id); (tm.managers||[]).forEach(mg=>{ if(mg.user_id) ids.add(mg.user_id); }); });
+  const profs = {};
+  if(ids.size){
+    try{ const r = await sb.from('profiles').select('id,full_name,email,phone,nationality,billing_address').in('id',[...ids]); (Array.isArray(r.data)?r.data:[]).forEach(p=>{ profs[p.id]=p; }); }catch(e){}
+  }
+  TRC.rows = (S.teams||[]).map(tm=>{
+    const c = tm.contact_info || {};
+    const owner = profs[tm.owner_user_id] || null;
+    const mgrs = (tm.managers||[]).filter(mg=>mg.status==='approved').map(mg=>{ const pr = mg.user_id ? profs[mg.user_id] : null; return { name:(pr&&pr.full_name)||'', email:(pr&&pr.email)||mg.email||'', phone:(pr&&pr.phone)||'' }; });
+    const addr = [c.street,[c.postal_code,c.city].filter(Boolean).join(' '),c.country].filter(Boolean).join(', ') || (owner&&owner.billing_address) || '';
+    const emails = [...new Set([owner&&owner.email, ...mgrs.map(m=>m.email)].filter(Boolean))];
+    const phone = c.phone || (owner&&owner.phone) || (mgrs.find(m=>m.phone)||{}).phone || '';
+    const periods = (FQ.rows||[]).filter(r=>r.team_id===tm.id || (r.g && r.g===tm.name)).map(r=>`${fmtDMY(r.start_date)} → ${fmtDMY(r.end_date)}`);
+    const ath = (tm.members||[]).map(m=>m.athlete).filter(Boolean).sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')).map(a=>({ name:a.full_name||'', role:a.role||'', rental:a.default_rental||'' }));
+    const boats = Array.isArray(c.kx_boats) ? c.kx_boats.join(', ') : '';
+    return {
+      id:tm.id, name:tm.name||'', status:tm.status, statusLabel:teamStatusLabel(tm.status),
+      referent:c.referent||'', club:c.club||'', emails, phone, address:addr, country:c.country||(owner&&owner.nationality)||'',
+      account:(owner?`${owner.full_name||''}${owner.email?' ('+owner.email+')':''}`:'') , managers:mgrs.map(m=>m.name||m.email).filter(Boolean),
+      periods, ath, boats
+    };
+  }).sort((a,b)=>a.name.localeCompare(b.name));
+}
+function trFiltered(){
+  const q=(TRC.q||'').trim().toLowerCase();
+  return TRC.rows.filter(r=>{
+    if(TRC.st==='validated' && r.status!=='validated') return false;
+    if(TRC.st==='open' && r.status==='validated') return false;
+    if(!q) return true;
+    const hay=[r.name,r.referent,r.club,r.emails.join(' '),r.phone,r.address,r.country,r.account,r.managers.join(' '),r.ath.map(a=>a.name+' '+a.role).join(' ')].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+function trRender(){
+  const body=document.getElementById('trBody'); if(!body) return;
+  const rows=trFiltered();
+  const nAth=rows.reduce((n,r)=>n+r.ath.length,0);
+  const cnt=document.getElementById('trCount'); if(cnt) cnt.textContent=`— ${rows.length} ${L('groupe(s)','group(s)')} · ${nAth} ${L('athlète(s)','athlete(s)')}`;
+  if(!rows.length){ body.innerHTML=`<p style="color:var(--text3)">${L('Aucune team.','No team.')}</p>`; return; }
+  const th='position:sticky;top:0;background:var(--accent);color:#fff;text-align:left;padding:6px 8px;font-size:.74rem;white-space:nowrap;z-index:2';
+  const td='padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top;font-size:.78rem';
+  body.innerHTML=`<table style="border-collapse:collapse;width:100%;min-width:1100px"><thead><tr>
+    <th style="${th}">${L('Groupe','Group')}</th><th style="${th}">${L('Référent · Club','Referent · Club')}</th><th style="${th}">Email</th><th style="${th}">${L('Téléphone','Phone')}</th>
+    <th style="${th}">${L('Adresse · Pays','Address · Country')}</th><th style="${th}">${L('Compte rattaché','Linked account')}</th><th style="${th}">${L('Période(s) de stage','Stay period(s)')}</th>
+    <th style="${th};text-align:center">${L('Nb','No.')}</th><th style="${th}">${L('Détail des athlètes','Athletes detail')}</th></tr></thead><tbody>${
+    rows.map(r=>`<tr>
+      <td style="${td};font-weight:800">${esc(r.name)}<div style="font-weight:600;font-size:.66rem;color:${r.status==='validated'?'#15803d':'#b45309'}">${esc(r.statusLabel||'')}</div></td>
+      <td style="${td}">${esc(r.referent)||'<span style="color:#b45309">⚠️ —</span>'}${r.club?`<div style="color:var(--text3)">${esc(r.club)}</div>`:''}</td>
+      <td style="${td}">${r.emails.length?r.emails.map(e=>`<div>${esc(e)}</div>`).join(''):'<span style="color:#b45309">⚠️ —</span>'}</td>
+      <td style="${td};white-space:nowrap">${esc(r.phone)||'<span style="color:#b45309">⚠️ —</span>'}</td>
+      <td style="${td}">${esc(r.address)||'—'}${r.country&&!r.address.includes(r.country)?`<div style="color:var(--text3)">${esc(r.country)}</div>`:''}</td>
+      <td style="${td}">${r.account?esc(r.account):'<span style="color:#b45309">⚠️ '+L('non rattachée','not linked')+'</span>'}${r.managers.length?`<div style="color:var(--text3)">+ ${esc(r.managers.join(', '))}</div>`:''}</td>
+      <td style="${td};white-space:nowrap">${r.periods.length?r.periods.map(esc).join('<br>'):'—'}</td>
+      <td style="${td};text-align:center;font-weight:800">${r.ath.length}</td>
+      <td style="${td}">${r.ath.length?r.ath.map(a=>`<div>${esc(a.name)}${a.role?` <span style="color:var(--text3)">· ${esc(a.role)}</span>`:''}${a.rental?` <span style="color:#c2410c">· 🛶 ${esc(a.rental)}</span>`:''}</div>`).join(''):'—'}</td>
+    </tr>`).join('')}</tbody></table>`;
+}
+function trExport(){
+  const rows=trFiltered();
+  if(!rows.length){ toast('Rien à exporter.','error'); return; }
+  const q=v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`;
+  const head=['Groupe','Statut','Référent','Club','Email','Téléphone','Adresse','Pays','Compte rattaché','Autres gestionnaires','Période(s) de stage','Nb athlètes','Détail des athlètes','Bateaux KX proposés'];
+  const lines=[head.map(q).join(';')];
+  rows.forEach(r=>lines.push([r.name,r.statusLabel,r.referent,r.club,r.emails.join(' / '),r.phone,r.address,r.country,r.account,r.managers.join(', '),r.periods.join(' ; '),r.ath.length,
+    r.ath.map(a=>a.name+(a.role?' ('+a.role+')':'')+(a.rental?' - location '+a.rental:'')).join('\n'), r.boats].map(q).join(';')));
+  const blob=new Blob(['\uFEFF'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`recap_teams_${dk(new Date())}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function trPrint(){
+  const rows=trFiltered(); if(!rows.length){ toast('Rien à imprimer.','error'); return; }
+  const w=window.open('','_blank'); if(!w){ toast('Autorise les fenêtres pop-up pour imprimer.','error'); return; }
+  const nAth=rows.reduce((n,r)=>n+r.ath.length,0);
+  const html=`<!doctype html><html><head><meta charset="utf-8"><title>Récap des teams</title><style>
+    @page{size:A4 landscape;margin:8mm} body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0}
+    h1{font-size:14pt;margin:0 0 2mm} .sub{font-size:9pt;color:#555;margin-bottom:3mm}
+    table{border-collapse:collapse;width:100%} th{background:#222;color:#fff;font-size:8pt;text-align:left;padding:1.5mm 2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    td{border-bottom:.3mm solid #999;padding:1.5mm 2mm;font-size:8pt;vertical-align:top} tr{page-break-inside:avoid} thead{display:table-header-group}
+    .g{font-weight:800;font-size:9pt}.m{color:#555}</style></head><body>
+    <h1>Récap des teams — Winter Training</h1><div class="sub">${rows.length} groupe(s) · ${nAth} athlète(s) · imprimé le ${esc(fmtDMY(dk(new Date())))}</div>
+    <table><thead><tr><th>Groupe</th><th>Référent · Club</th><th>Email</th><th>Téléphone</th><th>Adresse · Pays</th><th>Période(s)</th><th>Nb</th><th>Détail des athlètes</th></tr></thead><tbody>${
+    rows.map(r=>`<tr><td class="g">${esc(r.name)}</td><td>${esc(r.referent)}${r.club?`<div class="m">${esc(r.club)}</div>`:''}</td><td>${r.emails.map(esc).join('<br>')}</td><td>${esc(r.phone)}</td><td>${esc(r.address)}${r.country&&!r.address.includes(r.country)?`<div class="m">${esc(r.country)}</div>`:''}</td><td>${r.periods.map(esc).join('<br>')}</td><td style="text-align:center;font-weight:800">${r.ath.length}</td><td>${r.ath.map(a=>esc(a.name)+(a.role?` <span class="m">(${esc(a.role)})</span>`:'')+(a.rental?` <span class="m">· ${esc(a.rental)}</span>`:'')).join('<br>')}</td></tr>`).join('')}</tbody></table>
+    <script>window.onload=()=>{ setTimeout(()=>window.print(),300); };<\/script></body></html>`;
+  w.document.write(html); w.document.close();
+}
+
 function renderAdminTeams(){
   if(!S.isAdmin) return;
 
@@ -11019,6 +11138,15 @@ function renderPrintPage(){
         <input type="date" class="field" style="width:auto" min="${dk(START)}" max="${dk(END)}" value="${PR.day}" onchange="PR.day=this.value;renderPrintPage()">
         <button class="btn" style="background:#7c3aed;color:white" onclick="prPrintDay()">🖨️ ${PR.act==='muscu'?'Feuille salle de gym (jour)':"Feuilles d'émargement (jour)"}</button>
       </div>
+    </div>
+    <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:12px">
+      <b>📘 Pages de garde du classeur</b>
+      <p style="font-size:.78rem;color:var(--text3);margin:4px 0 8px">Une feuille A4 « Booking Kayak » et une feuille A4 « Booking Gym » (FR / EN) : séances, étapes pour réserver, légende du planning, adresse du site et QR code du groupe WhatsApp.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" style="background:#4d6b1f;color:white" onclick="printCoverPage('kayak')">🖨️ Feuille Booking Kayak</button>
+        <button class="btn" style="background:#ea580c;color:white" onclick="printCoverPage('gym')">🖨️ Feuille Booking Gym</button>
+        <button class="btn" onclick="printCoverPage('both')">🖨️ Les deux feuilles</button>
+      </div>
     </div>`;
 }
 
@@ -11090,6 +11218,112 @@ function mgDayPages(dateK){
   if(real(pm)) pages.push(page(pm,'🌇 APRÈS-MIDI / AFTERNOON'));
   if(MG.duplex && pages.length%2===1) pages.push('<div class="mg-page mg-blank">&nbsp;</div>');
   return pages;
+}
+// ── Pages de garde du classeur : une feuille Booking Kayak + une feuille Booking Gym (A4 portrait, FR / EN) ──
+function coverPagesHtml(which){
+  const qrEl = document.querySelector('img.wa-join-qr[alt^="QR Code groupe WhatsApp"]');
+  const qr = qrEl ? qrEl.src : '';
+  const url = location.href.split('#')[0].split('?')[0].replace(/index\.html$/,'');
+  const kToday = dk(todayClamped());
+  const gym = [...(S.muscuSlots||[])].sort((a,b)=>slotStartMinutes(a)-slotStartMinutes(b));
+  const caps = [...new Set(gym.map(sl=>cap(sl,kToday,'muscu')))];
+  const printed = new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+  const sec = (title, inner) => `<div class="cv-sec"><div class="cv-sec-t">${title}</div>${inner}</div>`;
+  const fe = (fr,en) => `<div class="cv-fe"><b>${fr}</b><i>${en}</i></div>`;
+  const chip = (txt,cls) => `<span class="cv-chip ${cls||''}">${esc(txt)}</span>`;
+  const steps = act => `<div class="cv-steps"><div class="cv-st-t">COMMENT RÉSERVER · HOW TO BOOK</div><div class="cv-st-row">
+      <div><b>1</b><span>Connecte-toi sur le site<br><i>Log in on the website</i></span></div>
+      <div><b>2</b><span>Choisis ${act==='gym'?'🏋️ Fitness':'🚣 Kayak'}<br><i>Pick ${act==='gym'?'Fitness':'Kayak'}</i></span></div>
+      <div><b>3</b><span>Clique sur le créneau<br><i>Click on the slot</i></span></div>
+      <div><b>4</b><span>Valide l'inscription<br><i>Confirm your registration</i></span></div></div></div>`;
+  const legend = `<div class="cv-leg"><span><u style="background:#5f8f23"></u>Disponible · Available</span><span><u style="background:#f59e0b"></u>Presque complet · Almost full</span><span><u style="background:#dc2626"></u>Complet · Full</span><span><u style="background:#6b7280"></u>Bloqué · Blocked</span></div>`;
+  const bottom = `<div class="cv-bottom">
+      ${qr?`<div class="cv-wa"><img src="${qr}" alt="QR WhatsApp"><div><div class="cv-wa-t">💬 Rejoins le groupe WhatsApp</div><div class="cv-wa-s">Scanne le code avec l'appareil photo de WhatsApp pour recevoir les informations sur le planning.</div><div class="cv-wa-s"><i>Join the WhatsApp group: scan the code with your phone camera to get schedule updates.</i></div></div></div>`:''}
+      <div class="cv-url"><div class="cv-url-l">INSCRIPTIONS · BOOKING</div><div class="cv-url-v">${esc(url)}</div></div></div>`;
+  const hero = `<div class="cv-hero"><div class="cv-h1">WINTER TRAINING</div><div class="cv-h2">RÉUNION ISLAND 2026 – 2027</div><div class="cv-h3">Novembre 2026 – Mars 2027 &nbsp;·&nbsp; November 2026 – March 2027</div></div>`;
+  const foot = `<div class="cv-foot">Imprimé le ${esc(printed)} · Printed on ${esc(printed)}</div>`;
+
+  const kayak = `<div class="cv-page cv-kayak">${hero}
+    <div class="cv-act"><div class="cv-act-t">🚣 BOOKING KAYAK</div><div class="cv-act-s">Réservation des séances de kayak · Kayak session booking</div></div>
+    <div class="cv-body">
+      ${sec('LES SÉANCES · THE SESSIONS', `<div class="cv-pills"><div class="cv-pill"><b>🚣 SLALOM</b></div><div class="cv-pill"><b>🏄 KAYAK CROSS</b></div><div class="cv-pill"><b>🔀 MIXTE · MIXED</b><small>KX + SLALOM</small></div></div>`
+        + fe('Séances le matin et l\'après-midi · inscris ta team ou tes athlètes directement sur le créneau','Morning and afternoon sessions · register your team or athletes directly on the slot')
+        + fe('Séance mixte : chacun choisit sa discipline (Slalom ou Kayak Cross) en s\'inscrivant','Mixed session: everyone picks their discipline (Slalom or Kayak Cross) when booking')
+        + fe('Créneau complet ? Fais une demande de créneau suivant depuis le planning','Slot full? Send a next-slot request from the schedule'))}
+      ${sec('LOCATION KAYAK CROSS · KAYAK CROSS RENTAL', `<div class="cv-chips">${chip('Pyrhana')}${chip('Paname S')}${chip('Paname M')}</div>`
+        + fe('Choisis ton bateau au moment de l\'inscription','Choose your boat when you book'))}
+      ${sec('LÉGENDE DU PLANNING · SCHEDULE LEGEND', legend)}
+      ${steps('kayak')}
+    </div>${bottom}${foot}</div>`;
+
+  const am = gym.filter(x=>slotStartMinutes(x)<720), pm = gym.filter(x=>slotStartMinutes(x)>=720);
+  const gymP = `<div class="cv-page cv-gym">${hero}
+    <div class="cv-act"><div class="cv-act-t">🏋️ BOOKING GYM</div><div class="cv-act-s">Réservation de la salle de gym · Gym booking</div></div>
+    <div class="cv-body">
+      ${sec('LA SALLE · THE GYM', fe('Salle de gym / musculation — entraînement haut niveau','Gym / weight room — high-level training')
+        + fe('Inscris-toi sur le créneau de ton choix, matin ou après-midi','Book the slot you want, morning or afternoon')
+        + (caps.length===1?fe(`Jusqu'à ${caps[0]} personnes par créneau`,`Up to ${caps[0]} people per slot`):''))}
+      ${gym.length?sec('CRÉNEAUX · SLOTS', `${am.length?`<div class="cv-half">🌅 Matin · Morning</div><div class="cv-chips">${am.map(x=>chip(x)).join('')}</div>`:''}${pm.length?`<div class="cv-half">🌇 Après-midi · Afternoon</div><div class="cv-chips">${pm.map(x=>chip(x)).join('')}</div>`:''}`):''}
+      ${sec('À L\'ENTRÉE · AT THE ENTRANCE', fe('Complète la feuille de présence : groupe, nombre d\'athlètes, nom et prénom','Fill in the attendance sheet: group, number of athletes, surname and first name'))}
+      ${sec('LÉGENDE DU PLANNING · SCHEDULE LEGEND', legend)}
+      ${steps('gym')}
+    </div>${bottom}${foot}</div>`;
+  return which==='kayak' ? kayak : which==='gym' ? gymP : kayak + gymP;
+}
+function coverPrintCss(){
+  return `@page{size:A4 portrait;margin:8mm} @media print{
+    #printArea{padding:0 !important}
+    #printArea .cv-page{height:279mm;overflow:hidden;display:flex;flex-direction:column;gap:4mm;font-family:Arial,Helvetica,sans-serif !important;color:#111;page-break-after:always;break-after:page;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #printArea .cv-page:last-child{page-break-after:auto;break-after:auto}
+    #printArea .cv-page *{font-family:Arial,Helvetica,sans-serif !important;box-sizing:border-box;line-height:1.2 !important}
+    #printArea .cv-kayak{--c:#4d6b1f} #printArea .cv-gym{--c:#ea580c}
+    #printArea .cv-hero{background:#111;color:#fff;border-radius:4mm;padding:3.5mm 8mm 3mm;border-bottom:2.5mm solid var(--c);text-align:center}
+    #printArea .cv-h1{font-size:26pt !important;font-weight:900 !important;letter-spacing:2px}
+    #printArea .cv-h2{font-size:14pt !important;font-weight:800 !important;color:#fb923c;margin-top:.5mm}
+    #printArea .cv-h3{font-size:9pt !important;margin-top:1mm;color:#d4d4d4}
+    #printArea .cv-act{background:var(--c);color:#fff;border-radius:4mm;text-align:center;padding:4mm 4mm}
+    #printArea .cv-act-t{font-size:28pt !important;font-weight:900 !important;letter-spacing:1px}
+    #printArea .cv-act-s{font-size:11pt !important;margin-top:1mm;opacity:.95}
+    #printArea .cv-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:space-between;gap:2.5mm}
+    #printArea .cv-sec{border:2px solid var(--c);border-radius:4mm;padding:2.5mm 4mm}
+    #printArea .cv-sec-t{font-size:10.5pt !important;font-weight:900 !important;color:var(--c);margin-bottom:1.5mm;letter-spacing:.5px}
+    #printArea .cv-fe{margin-bottom:1.4mm}
+    #printArea .cv-fe b{display:block;font-size:10.5pt !important;font-weight:700 !important}
+    #printArea .cv-fe i{display:block;font-size:8.6pt !important;color:#555}
+    #printArea .cv-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:2.5mm}
+    #printArea .cv-pill{border:2px solid #111;border-radius:3mm;padding:2mm 2mm;text-align:center}
+    #printArea .cv-pill b{display:block;font-size:12pt !important;font-weight:900 !important}
+    #printArea .cv-pill small{display:block;font-size:9pt !important;color:#555;margin-top:.8mm}
+    #printArea .cv-chips{display:flex;flex-wrap:wrap;gap:2.5mm;margin-bottom:2mm}
+    #printArea .cv-chip{border:2px solid var(--c);border-radius:2.5mm;padding:1mm 3.5mm;font-size:12pt !important;font-weight:800 !important}
+    #printArea .cv-half{font-size:10pt !important;font-weight:800 !important;margin:1mm 0 1mm}
+    #printArea .cv-leg{display:flex;flex-wrap:wrap;gap:1.5mm 4mm;font-size:8.6pt !important;font-weight:700 !important}
+    #printArea .cv-leg span{display:flex;align-items:center;gap:2mm}
+    #printArea .cv-leg u{display:inline-block;width:4mm;height:4mm;border-radius:1.2mm;flex:none}
+    #printArea .cv-steps{border:2px solid #111;border-radius:4mm;padding:2.5mm 4mm}
+    #printArea .cv-st-t{font-size:11pt !important;font-weight:900 !important;text-align:center;margin-bottom:2.5mm}
+    #printArea .cv-st-row{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm}
+    #printArea .cv-st-row>div{display:flex;gap:2mm;align-items:center}
+    #printArea .cv-st-row b{flex:none;width:8mm;height:8mm;border-radius:50%;background:#111;color:#fff;text-align:center;line-height:8mm !important;font-size:12pt !important}
+    #printArea .cv-st-row span{font-size:9.5pt !important;font-weight:700 !important}
+    #printArea .cv-st-row i{font-size:8pt !important;font-weight:400 !important;color:#555}
+    #printArea .cv-bottom{display:grid;grid-template-columns:1.35fr 1fr;gap:5mm;align-items:stretch}
+    #printArea .cv-wa{display:flex;gap:4mm;align-items:center;border:2px solid #16a34a;border-radius:4mm;padding:3mm}
+    #printArea .cv-wa img{width:34mm;height:34mm;object-fit:contain;flex:none}
+    #printArea .cv-wa-t{font-size:13pt !important;font-weight:900 !important;color:#15803d;margin-bottom:1.5mm}
+    #printArea .cv-wa-s{font-size:9pt !important;color:#333;margin-top:1mm}
+    #printArea .cv-url{display:flex;flex-direction:column;justify-content:center;text-align:center;background:#f4f1e8;border:2px solid var(--c);border-radius:4mm;padding:3mm;overflow:hidden}
+    #printArea .cv-url-l{font-size:9.5pt !important;font-weight:900 !important;color:var(--c)}
+    #printArea .cv-url-v{font-size:10.5pt !important;font-weight:700 !important;word-break:break-all;margin-top:2mm}
+    #printArea .cv-foot{text-align:center;font-size:8pt !important;color:#777}
+  }`;
+}
+function printCoverPage(which){
+  document.getElementById('printArea').innerHTML = coverPagesHtml(which||'both');
+  const st=document.createElement('style'); st.id='cvPrintStyle'; st.textContent = coverPrintCss();
+  document.head.appendChild(st);
+  window.addEventListener('afterprint',()=>{ st.remove(); },{once:true});
+  window.print();
 }
 function printMuscuDaySheets(days){
   let pages=[]; days.forEach(k=>{ pages=pages.concat(mgDayPages(k)); });
